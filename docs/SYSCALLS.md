@@ -14,7 +14,7 @@
 |---|---|---|---|
 | 0 | read | ✅ | 管道读端：空且写端开 → EAGAIN（无阻塞调度）、写端关 → EOF |
 | 1 | write | ✅ | 管道写端：读端全关 → EPIPE |
-| 2 | open | 🟨 | 绝对路径经映射表翻译；相对路径基于 cwd |
+| 2 | open | 🟨 | 绝对路径经映射表翻译；相对路径基于 cwd；`/dev/null` 与 `/dev/zero` 提供虚拟字符设备语义 |
 | 3 | close | ✅ | |
 | 4 | stat | ✅ | ino 为路径哈希（同进程稳定，stat/getdents 一致） |
 | 5 | fstat | ✅ | 目录 fd / FIFO（S_IFIFO）支持 |
@@ -76,6 +76,7 @@
 | 217 | getdents64 | ✅ | 快照式目录遍历（打开后不感知变化）；`..` 逃逸防护 |
 | 186 | gettid | ✅ | 当前 guest 线程 tid；`getpid` 仍返回进程 pid |
 | 202 | futex | ✅ | `FUTEX_WAIT`/`FUTEX_WAKE`、private flag；超时返回 `ETIMEDOUT` |
+| 204 | sched_getaffinity | 🟨 | 只查询当前 guest 进程；按 Windows 进程可用并行度生成从 CPU 0 开始的连续 mask；其他 pid 返回 ESRCH；sched_setaffinity 未实现 |
 | 218 | set_tid_address | ✅ | 每线程 clear-tid 地址；线程退出时清零并唤醒 joiner |
 | 228 | clock_gettime | ✅ | REALTIME / MONOTONIC |
 | 230 | clock_nanosleep | 🟨 | REALTIME / MONOTONIC；相对等待和 TIMER_ABSTIME；BOOTTIME/PROCESS_CPUTIME 报 EOPNOTSUPP，其他 clock/flags 报 EINVAL |

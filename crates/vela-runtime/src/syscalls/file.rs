@@ -593,6 +593,29 @@ fn open_common(
         Ok(p) => p.replace('\\', "/"),
         Err(e) => return -(e as i64),
     };
+    let guest_path = if path.starts_with('/') {
+        path.clone()
+    } else if dirfd == abi::AT_FDCWD {
+        resolve_rel(proc, &path)
+    } else {
+        String::new()
+    };
+    let virtual_device = match guest_path.as_str() {
+        "/dev/null" => Some(GuestFd::Null),
+        "/dev/zero" => Some(GuestFd::Zero),
+        _ => None,
+    };
+    if let Some(device) = virtual_device {
+        if flags & abi::O_DIRECTORY != 0 {
+            return -(abi::ENOTDIR as i64);
+        }
+        if flags & abi::O_CREAT != 0 && flags & abi::O_EXCL != 0 {
+            return -(abi::EEXIST as i64);
+        }
+        let fd = proc.fds.alloc_fd(device);
+        proc.fds.set_flags(fd, encode_flags(flags as u32));
+        return fd as i64;
+    }
     // 解析为宿主路径：绝对路径走 vela-fs 翻译；相对路径按 dirfd（AT_FDCWD→cwd，
     // 目录 fd→其宿主目录）拼接。规格 2.4：进入 Host 的必须是宿主原生路径。
     let host_path = if path.starts_with('/') {

@@ -40,6 +40,7 @@ pub const SYS_ACCESS: u64 = 21;
 pub const SYS_PIPE: u64 = 22;
 pub const SYS_SELECT: u64 = 23;
 pub const SYS_SCHED_YIELD: u64 = 24;
+pub const SYS_SCHED_GETAFFINITY: u64 = 204;
 pub const SYS_PSELECT6: u64 = 270;
 pub const SYS_PPOLL: u64 = 271;
 pub const SYS_DUP: u64 = 32;
@@ -165,6 +166,7 @@ pub fn syscall_name(nr: u64) -> &'static str {
         SYS_NANOSLEEP => "nanosleep",
         SYS_READV => "readv",
         SYS_SCHED_YIELD => "sched_yield",
+        SYS_SCHED_GETAFFINITY => "sched_getaffinity",
         SYS_GETUID => "getuid",
         SYS_GETGID => "getgid",
         SYS_GETEUID => "geteuid",
@@ -254,7 +256,7 @@ pub fn syscall_name(nr: u64) -> &'static str {
 mod name_coverage_tests {
     use super::*;
 
-    const DISPATCHED: [u64; 64] = [
+    const DISPATCHED: [u64; 65] = [
         SYS_READ,
         SYS_WRITE,
         SYS_WRITEV,
@@ -319,6 +321,7 @@ mod name_coverage_tests {
         SYS_SOCKET,
         SYS_PIPE,
         SYS_SELECT,
+        SYS_SCHED_GETAFFINITY,
     ];
 
     #[test]

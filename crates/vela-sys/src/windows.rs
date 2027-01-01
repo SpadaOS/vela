@@ -1527,6 +1527,12 @@ impl HostProc for WindowsHost {
         self.active_threads.load(Ordering::Acquire)
     }
 
+    fn available_cpus(&self) -> u32 {
+        std::thread::available_parallelism()
+            .map(|count| u32::try_from(count.get()).unwrap_or(u32::MAX))
+            .unwrap_or(1)
+    }
+
     fn guest_thread_started(&self) {
         self.active_threads.fetch_add(1, Ordering::AcqRel);
     }

@@ -121,6 +121,10 @@ class Harness:
                     f"printf-integer-{trap}", "printf", "%s-%d", "vela", "4", trap=trap
                 )
                 assert out == b"vela-4", f"printf mixed formats ({trap}): wrong bytes {out!r}"
+                out, _, _ = busy(f"nproc-{trap}", "nproc", trap=trap)
+                assert re.fullmatch(rb"[1-9][0-9]{0,4}\n", out), (
+                    f"nproc ({trap}): expected a positive CPU count, got {out!r}"
+                )
 
             for trap in ("auto", "veh"):
                 for iteration in range(3):
@@ -133,6 +137,36 @@ class Harness:
                         f"fork/exec pipeline ({trap}/{iteration}) reported an old-image "
                         "release failure"
                     )
+
+            workflow = (
+                "set -e; "
+                "printf '%s\\n' 'vela-workflow' > /data/work.txt; "
+                "sleep 1; "
+                "cat /data/work.txt | gzip -c > /data/work.gz; "
+                "gzip -t /data/work.gz; "
+                "tar -cf /data/work.tar -C /data work.txt; "
+                "printf 'workflow-complete\\n'"
+            )
+            expected_workflow = b"vela-workflow\n"
+            for trap in ("auto", "veh"):
+                for iteration in range(3):
+                    out, _, _ = busy(
+                        f"batch-workflow-{trap}-{iteration}",
+                        "sh", "-c", workflow, trap=trap
+                    )
+                    assert out == b"workflow-complete\n", (
+                        f"batch workflow ({trap}/{iteration}): unexpected stdout {out!r}"
+                    )
+                    assert (root / "data/work.txt").read_bytes() == expected_workflow, (
+                        f"batch workflow ({trap}/{iteration}): text artifact mismatch"
+                    )
+                    assert gzip.decompress((root / "data/work.gz").read_bytes()) == expected_workflow, (
+                        f"batch workflow ({trap}/{iteration}): compressed artifact mismatch"
+                    )
+                    with tarfile.open(root / "data/work.tar", "r:") as archive:
+                        assert archive.extractfile("work.txt").read() == expected_workflow, (
+                            f"batch workflow ({trap}/{iteration}): archive content mismatch"
+                        )
 
             out, _, _ = busy("grep", "grep", "needle", "/data/input.txt")
             assert out == b"needle\n", f"grep: wrong bytes {out!r}"
@@ -163,6 +197,23 @@ class Harness:
             (root / "data/bad.gz").write_bytes(b"not a gzip stream")
             _, _, code = busy("gzip-corrupt", "gzip", "-dc", "/data/bad.gz", expected=None)
             assert code != 0, "gzip must reject corrupt input"
+            for label, args, absent in (
+                ("hard-link-unsupported", ("ln", "/data/input.txt", "/data/hard-link.txt"), "hard-link.txt"),
+                ("symlink-unsupported", ("ln", "-s", "input.txt", "/data/symlink.txt"), "symlink.txt"),
+            ):
+                _, stderr, code = busy(label, *args, expected=None)
+                assert code != 0 and b"Function not implemented" in stderr, (
+                    f"{label}: expected an explicit unsupported-syscall error, got "
+                    f"exit={code} stderr={stderr!r}"
+                )
+                assert not (root / "data" / absent).exists(), (
+                    f"{label}: unsupported link unexpectedly created an entry"
+                )
+            _, stderr, code = busy("df-unsupported", "df", "-P", "/", expected=None)
+            assert code != 0 and b"can't find mount point" in stderr, (
+                f"df without a guest mount table must fail visibly, got "
+                f"exit={code} stderr={stderr!r}"
+            )
             if network:
                 self.network(root, busy)
 

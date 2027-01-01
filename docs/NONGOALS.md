@@ -12,5 +12,6 @@ Vela 当前只在 Windows x86_64 运行受支持的 Linux x86_64 PIE guest。以
 - 完整 AF_UNIX 路径 socket、SCM_RIGHTS/ancillary data、未列出的 message flags/socket options、DNS/TLS 的兼容承诺。
 - EPOLLET、EPOLLONESHOT、嵌套 epoll；仅 level-triggered，每实例最多 1024 watches。
 - MAP_SHARED、fork 脏页增量跟踪；fork 使用不可变段共享和可变区快照，目录游标重置，孤儿无 init 收养。
+- hard link、symbolic link、readlink、statfs/fstatfs 与 `/dev/full`；BusyBox `ln`/`df` 在当前兼容切片中明确失败，不作为成功工作流能力。`/dev/null` 和 `/dev/zero` 的 open/read/write 子集可用。
 - 完整 tty、termios、会话/进程组、资源限制、namespace/cgroup、io_uring、inotify、ptrace、mount。
 - 安全沙箱和性能承诺。guest 与宿主共享进程权限和网络；只运行可信 ELF。

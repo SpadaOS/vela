@@ -544,6 +544,11 @@ pub trait HostProc: Send + Sync + 'static {
         1
     }
 
+    /// Number of logical CPUs Vela should expose to the current guest.
+    fn available_cpus(&self) -> u32 {
+        1
+    }
+
     fn guest_thread_started(&self) {}
 
     fn guest_thread_exited(&self) {}

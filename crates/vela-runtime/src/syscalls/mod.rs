@@ -67,6 +67,7 @@ pub fn dispatch(proc: &mut GuestProcess, host: &dyn Host, nr: u64, a: [u64; 6]) 
         abi::SYS_GETCWD => file::sys_getcwd(proc, a[0], a[1]),
         abi::SYS_CHDIR => file::sys_chdir(proc, host, a[0]),
         abi::SYS_SET_TID_ADDRESS => proc::sys_set_tid_address(proc, host, a[0]),
+        abi::SYS_SCHED_GETAFFINITY => proc::sys_sched_getaffinity(proc, host, a[0], a[1], a[2]),
         abi::SYS_FUTEX => proc::sys_futex(proc, host, a),
         abi::SYS_SET_ROBUST_LIST => 0,
         abi::SYS_CLOCK_GETTIME => time::sys_clock_gettime(proc, host, a[0], a[1]),

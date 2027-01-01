@@ -7,9 +7,9 @@
 | 里程碑 | 状态 | 进度与证据 |
 | --- | --- | --- |
 | M0 可信测试基线 | 完成 | benchmark syscall site 漏登记已有回归；集成 fixture 已独立。fmt、Clippy 和 workspace tests 三轮通过；[M0 CI](https://github.com/SpadaOS/vela/actions/runs/53184375170) 的 BusyBox acceptance 通过 78 项。 |
-| M1 时间与常用输出 | 首轮通过，扩展矩阵 CI 待确认 | `nanosleep`/`clock_nanosleep`、锁外等待、EINTR remainder 与 guest 回归已实现。固定工具链 CI 的源码和 ZIP 各通过 89 项；把 BusyBox sleep/printf 扩至 auto/VEH 后，解压 ZIP 本地复跑 94 项通过。证据见 [`docs/validation/0.2.0-m1.md`](../validation/0.2.0-m1.md)。 |
-| M2 映像生命周期 | 实现中，本地完整门禁通过 | fork 恢复区间现分别记录 guest 映射类别与 Windows backing；exec/munmap 按 backing 释放。100 项本地 acceptance 通过，auto/VEH 下六次 shell fork/exec pipeline 无释放失败日志；待推送后跑 CI。证据见 [`docs/validation/0.2.0-m2.md`](../validation/0.2.0-m2.md)。 |
-| M3 BusyBox 工作流 | 未开始 | — |
+| M1 时间与常用输出 | 完成 | `nanosleep`/`clock_nanosleep`、锁外等待、EINTR remainder 与 printf 回归通过。Windows CI run 53196384585 的源码和 ZIP 各通过 100 项，包含 sleep/printf auto/VEH 矩阵。证据见 [`docs/validation/0.2.0-m1.md`](../validation/0.2.0-m1.md)。 |
+| M2 映像生命周期 | 完成 | fork 恢复区间分离 guest 映射类别与 Windows backing；exec/munmap 按 backing 释放。CI run 53196384585 的源码和 ZIP 各通过 100 项，六次 fork/exec pipeline 无释放失败日志。证据见 [`docs/validation/0.2.0-m2.md`](../validation/0.2.0-m2.md)。 |
+| M3 BusyBox 工作流 | 实现中 | `sched_getaffinity` 与 `/dev/null`、`/dev/zero` 路径映射已实现，ash sleep/pipe/gzip/tar 工作流在 auto/VEH 下各三轮通过；111 项本地 acceptance 通过。硬/符号链接和 `df`/statfs 保持明确失败。证据见 [`docs/validation/0.2.0-m3.md`](../validation/0.2.0-m3.md)，M3 提交后的 CI 待确认。 |
 | M4 回归与发行包 | 未开始 | — |
 
 BusyBox `printf '%s' ok` 与 `printf '%s-%d' vela 4` 已在旧 guest 上复现相同 UD1/非法指令，崩溃点对应 BusyBox `coreutils/printf.c` 中对 NULL `have_width` 做指针减法。构建脚本已增加 NULL 守卫；固定 Zig 0.13.0 的 CI 重建 BusyBox 后，两种格式在 auto/VEH 下均通过逐字节验收。扩展矩阵的 CI 确认仍待推送后完成。
@@ -52,7 +52,7 @@ Windows x86_64 用户可以运行可信的静态或 musl 动态 Linux x86_64 命
 | fork 后 shell 管道中的 execve 重复出现约 17 MiB 旧映像释放失败诊断，直接 exec 对照没有该记录 | 资源回收状态不可解释，现有诊断可能被误读 | 追踪每种映射的分配来源和匹配释放接口，证明有限且正确的生命周期 |
 | getpid 基准 guest 的调用站点没有被 loader 登记，计时不能代表 syscall 往返 | 现有性能数字不可信 | 修正 guest 或 loader 验收，先证明站点登记和调用计数，再采集基准 |
 | `verbose_log_goes_to_stderr` 依赖另一个集成测试先生成固定路径 fixture | 并行或隔离执行会间歇性失败 | 每个测试独立创建和清理自己的 fixture |
-| 取样 BusyBox `ln`、`df` 有 ENOSYS，`nproc` 静默降级到 1 | applet 可能失败或产生看似成功但不真实的结果 | 纳入兼容性决策表，按工作负载需求确定实现或明确标注限制 |
+| 取样 BusyBox `ln`、`df` 有 ENOSYS，`nproc` 的 `sched_getaffinity` 失败后静默降级到 1 | applet 可能失败或产生看似成功但不真实的结果 | `nproc` 通过只读 affinity mask 提供宿主可用并行度；硬/符号链接与 `df` 留在明确失败范围，并有 guest 负例 |
 
 以上结果来自本地独立复测，具体命令、样本和日志见接手审查材料。实现时应在仓库内增加可重复用例，不能把外部审查记录本身当作持续集成门禁。
 
@@ -84,12 +84,12 @@ README、CHANGELOG 和 SECURITY 仍显示发布前状态，虽然仓库当前有
 | `nanosleep` / `clock_nanosleep` | 本版本实现常用相对等待和有界错误处理 | 零时长、正常等待、无效指针、溢出和被信号中断均有 guest 检查。相对等待检查剩余时长，等待不长期持有阻止其他 guest 线程前进的共享锁 |
 | BusyBox printf 常用格式 | 本版本修复 `%s`、整数格式、宽度和精度的选定用例 | 逐字节比较 stdout，非法格式按预期失败。测试使用构建产物的 hash 记录 |
 | exec/fork 资源回收 | 本版本查明并修复已复现的旧映像释放诊断 | fork 后 exec 与直接 exec 对照，重复管道执行，记录分配类别、释放接口、失败原因和有界计数，不把逻辑计数误报为物理内存泄漏 |
-| BusyBox `nproc` | 建议实现可解释的 CPU 可用数 | 返回值与 Vela 暴露的处理器策略一致，不能静默固定为 1。若本版本不纳入，则 applet 用例和文档须显式记录限制 |
-| BusyBox `ln` | 先定义硬链接、符号链接和 root 路径映射语义，再定为实现或明确不支持 | 硬链接、相对/绝对符号链接、读回、删除和权限失败分别测试。Windows runner 的符号链接权限必须在 CI 中实测，不能跳过后标绿 |
-| BusyBox `df` / `statfs` | 建议在 Windows 文件系统映射上提供可说明的容量近似 | root 内外路径、失败路径和结构字段都有断言。容量来源和精度写入文档，不伪称 Linux 挂载表等价 |
+| BusyBox `nproc` | 实现当前进程的 `sched_getaffinity` 查询，暴露宿主可用并行度 | guest 输出为正整数；runtime 单测验证 CPU mask、size 与 pid 错误。`sched_setaffinity` 不在本版本承诺内 |
+| BusyBox `ln` | 硬链接和符号链接都明确不支持 | guest 验收两种命令均以 `ENOSYS` 失败且不创建目标。符号链接路径解析与 Windows 权限不进入本版本范围 |
+| BusyBox `df` / `statfs` | 明确不支持 | guest 验收 `df /` 非零退出并报告缺少 mount point；不提供虚构的容量值。完整 mount table 与 statfs 映射延后 |
 | 性能 benchmark | 先恢复可信测量，再决定优化项 | loader 登记目标 syscall site，guest 记录预期迭代结果，报告明确启动成本、重复样本和中位数。没有有效测量不写性能承诺 |
 
-对 `ln` 与 `df` 等兼容范围，M0 结束时根据首个端到端脚本的真实需求冻结取舍。如果决定推迟，必须从 0.2.0 的正向承诺中删除，并保留明确的限制和失败测试。
+M3 冻结决定是支持 `nproc` 的真实 CPU mask 查询，并把硬/符号链接和 `df`/statfs 保持为可观察的明确限制。它们不进入 0.2.0 正向工作流承诺，除非后续提交补齐实现、语义说明和正反例门禁。
 
 ## 里程碑
 
@@ -125,7 +125,7 @@ README、CHANGELOG 和 SECURITY 仍显示发布前状态，虽然仓库当前有
 
 ### M3 完成一个 BusyBox 批处理兼容切片
 
-- 将 M0 冻结的 `nproc`、`ln`、`df/statfs` 取舍落实为实现或诚实限制。涉及符号链接的路径映射必须定义组件解析、相对目标和错误行为，并在 Windows CI 中实际验收。
+- 将 `nproc` 落地为 `sched_getaffinity` 的当前进程只读子集；对硬/符号链接与 `df/statfs` 增加明确失败验收，并从本版本正向承诺中排除。
 - 加入仓库内的端到端脚本 fixture，运行在新建临时 root，测试完成后确认文件内容、退出码和清理结果。
 - 每个可能成功但产物错误的操作都由 host harness 直接读取或解码结果。不得只看最终 shell 退出码。
 - 对时间、格式化、压缩、tar、基础文件操作组成的流程至少运行三轮，包含错误输入和中间命令失败的反例。

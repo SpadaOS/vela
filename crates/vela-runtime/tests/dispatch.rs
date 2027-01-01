@@ -267,6 +267,10 @@ impl HostTls for MockHost {}
 // trap/proc：mock 宿主不需要客户执行，默认桩即可
 impl vela_sys::HostTrap for MockHost {}
 impl vela_sys::HostProc for MockHost {
+    fn available_cpus(&self) -> u32 {
+        4
+    }
+
     fn unmap_section_view(&self, addr: usize) -> Result<(), HostError> {
         assert!(
             self.section_views.lock().unwrap().remove(&addr),
@@ -573,6 +577,121 @@ fn munmap_fork_section_view_uses_section_unmap_primitive() {
     assert_eq!(result, 0);
     assert!(host.section_views.lock().unwrap().is_empty());
     assert!(!proc.mem.contains(mapped as u64, 1));
+}
+
+#[test]
+fn sched_getaffinity_reports_host_cpu_mask_and_validates_arguments() {
+    let (host, mut proc, addr) = setup(4096);
+    let mask_addr = (addr + 0x100) as u64;
+    let result = dispatch(
+        &mut proc,
+        &host,
+        abi::SYS_SCHED_GETAFFINITY,
+        [0, 128, mask_addr, 0, 0, 0],
+    );
+    assert_eq!(result, 8);
+    // SAFETY: the syscall wrote the 8-byte affinity mask into this mapped page.
+    let mask = unsafe { std::slice::from_raw_parts(mask_addr as *const u8, 8) };
+    assert_eq!(mask, &[0x0f, 0, 0, 0, 0, 0, 0, 0]);
+
+    assert_eq!(
+        dispatch(
+            &mut proc,
+            &host,
+            abi::SYS_SCHED_GETAFFINITY,
+            [0, 7, mask_addr, 0, 0, 0],
+        ),
+        -(abi::EINVAL as i64)
+    );
+    let other_pid = proc.pid as u64 + 1;
+    assert_eq!(
+        dispatch(
+            &mut proc,
+            &host,
+            abi::SYS_SCHED_GETAFFINITY,
+            [other_pid, 128, mask_addr, 0, 0, 0],
+        ),
+        -(abi::ESRCH as i64)
+    );
+    assert_eq!(
+        dispatch(
+            &mut proc,
+            &host,
+            abi::SYS_SCHED_GETAFFINITY,
+            [0, 128, u64::MAX, 0, 0, 0],
+        ),
+        -(abi::EFAULT as i64)
+    );
+}
+
+#[test]
+fn open_virtual_null_and_zero_devices() {
+    let (host, mut proc, addr) = setup(4096);
+    let path_addr = (addr + 0x100) as u64;
+    let io_addr = (addr + 0x200) as u64;
+
+    let null_path = c"/dev/null";
+    let zero_path = c"/dev/zero";
+    // SAFETY: both NUL-terminated path strings are written inside the setup mapping.
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            null_path.to_bytes_with_nul().as_ptr(),
+            path_addr as *mut u8,
+            null_path.to_bytes_with_nul().len(),
+        );
+        std::ptr::copy_nonoverlapping(
+            zero_path.to_bytes_with_nul().as_ptr(),
+            (path_addr + 16) as *mut u8,
+            zero_path.to_bytes_with_nul().len(),
+        );
+        std::ptr::write_bytes(io_addr as *mut u8, 0xA5, 8);
+    }
+
+    let null_fd = dispatch(
+        &mut proc,
+        &host,
+        abi::SYS_OPEN,
+        [path_addr, abi::O_RDWR, 0, 0, 0, 0],
+    );
+    assert!(null_fd >= 0);
+    assert_eq!(
+        dispatch(
+            &mut proc,
+            &host,
+            abi::SYS_WRITE,
+            [null_fd as u64, io_addr, 8, 0, 0, 0],
+        ),
+        8
+    );
+    assert_eq!(
+        dispatch(
+            &mut proc,
+            &host,
+            abi::SYS_READ,
+            [null_fd as u64, io_addr, 8, 0, 0, 0],
+        ),
+        0
+    );
+
+    let zero_fd = dispatch(
+        &mut proc,
+        &host,
+        abi::SYS_OPEN,
+        [path_addr + 16, abi::O_RDONLY, 0, 0, 0, 0],
+    );
+    assert!(zero_fd >= 0);
+    assert_eq!(
+        dispatch(
+            &mut proc,
+            &host,
+            abi::SYS_READ,
+            [zero_fd as u64, io_addr, 8, 0, 0, 0],
+        ),
+        8
+    );
+    // SAFETY: the successful read wrote these eight mapped bytes.
+    let bytes = unsafe { std::slice::from_raw_parts(io_addr as *const u8, 8) };
+    assert_eq!(bytes, &[0; 8]);
 }
 
 #[test]
