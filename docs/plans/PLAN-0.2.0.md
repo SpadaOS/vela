@@ -6,13 +6,13 @@
 
 | 里程碑 | 状态 | 进度与证据 |
 | --- | --- | --- |
-| M0 可信测试基线 | 完成 | benchmark syscall site 漏登记已有回归；集成 fixture 已独立。fmt、Clippy、workspace tests 和 BusyBox acceptance 已通过，具体门槛见下方历史验证记录。 |
-| M1 时间与常用输出 | 进行中 | 已实现相对 `nanosleep`、`clock_nanosleep` 的 REALTIME/MONOTONIC 相对与绝对 deadline、timespec/flags 校验、无锁等待、EINTR 和剩余时长写回。`sleep 1` 在现有 BusyBox fixture 中实测 1.032 秒，零时长和无效时长也通过。新增 syscall guest 测试及 printf 字节验收尚未由本机 guest 产物执行。 |
+| M0 可信测试基线 | 完成 | benchmark syscall site 漏登记已有回归；集成 fixture 已独立。fmt、Clippy 和 workspace tests 三轮通过；[M0 CI](https://github.com/SpadaOS/vela/actions/runs/53184375170) 的 BusyBox acceptance 通过 78 项。 |
+| M1 时间与常用输出 | 首轮通过，扩展矩阵 CI 待确认 | `nanosleep`/`clock_nanosleep`、锁外等待、EINTR remainder 与 guest 回归已实现。固定工具链 CI 的源码和 ZIP 各通过 89 项；把 BusyBox sleep/printf 扩至 auto/VEH 后，解压 ZIP 本地复跑 94 项通过。证据见 [`docs/validation/0.2.0-m1.md`](../validation/0.2.0-m1.md)。 |
 | M2 映像生命周期 | 未开始 | — |
 | M3 BusyBox 工作流 | 未开始 | — |
 | M4 回归与发行包 | 未开始 | — |
 
-BusyBox `printf '%s' ok` 与 `printf '%s-%d' vela 4` 已在当前固定 guest 上复现相同 UD1/非法指令，崩溃点对应 BusyBox `coreutils/printf.c` 中对 NULL `have_width` 做指针减法。构建脚本已增加 NULL 守卫，验收已增加逐字节断言。Zig 0.13.0 在当前本机 PATH 中不可用，因此修补后的 guest 尚未重建，printf 修复仍待工具链构建和 acceptance 证实。
+BusyBox `printf '%s' ok` 与 `printf '%s-%d' vela 4` 已在旧 guest 上复现相同 UD1/非法指令，崩溃点对应 BusyBox `coreutils/printf.c` 中对 NULL `have_width` 做指针减法。构建脚本已增加 NULL 守卫；固定 Zig 0.13.0 的 CI 重建 BusyBox 后，两种格式在 auto/VEH 下均通过逐字节验收。扩展矩阵的 CI 确认仍待推送后完成。
 
 ## 版本目标
 
