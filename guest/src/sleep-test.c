@@ -39,12 +39,12 @@ static void *interruptible_sleep(void *unused)
 
     errno = 0;
     long result = syscall(SYS_nanosleep, &request, &remaining);
-    long long remaining_ns = (long long)remaining.tv_sec * 1_000_000_000LL
+    long long remaining_ns = (long long)remaining.tv_sec * 1000000000LL
                            + remaining.tv_nsec;
     if (result != -1 || errno != EINTR || !signals_seen
         || remaining.tv_sec < 0 || remaining.tv_sec >= request.tv_sec
-        || remaining.tv_nsec < 0 || remaining.tv_nsec >= 1_000_000_000L
-        || remaining_ns <= 0 || remaining_ns >= 2_000_000_000LL) {
+        || remaining.tv_nsec < 0 || remaining.tv_nsec >= 1000000000L
+        || remaining_ns <= 0 || remaining_ns >= 2000000000LL) {
         atomic_store(&worker_failed, 1);
     }
     atomic_store(&done, 1);
@@ -54,7 +54,7 @@ static void *interruptible_sleep(void *unused)
 int main(void)
 {
     struct timespec zero = { .tv_sec = 0, .tv_nsec = 0 };
-    struct timespec invalid = { .tv_sec = 0, .tv_nsec = 1_000_000_000L };
+    struct timespec invalid = { .tv_sec = 0, .tv_nsec = 1000000000L };
     struct timespec short_sleep = { .tv_sec = 0, .tv_nsec = 1 };
     errno = 0;
     CHECK(syscall(SYS_nanosleep, &invalid, 0) == -1 && errno == EINVAL);
@@ -85,17 +85,17 @@ int main(void)
     struct timespec before, deadline, after;
     CHECK(clock_gettime(CLOCK_MONOTONIC, &before) == 0);
     deadline = before;
-    deadline.tv_nsec += 40_000_000L;
-    if (deadline.tv_nsec >= 1_000_000_000L) {
+    deadline.tv_nsec += 40000000L;
+    if (deadline.tv_nsec >= 1000000000L) {
         deadline.tv_sec++;
-        deadline.tv_nsec -= 1_000_000_000L;
+        deadline.tv_nsec -= 1000000000L;
     }
     CHECK(syscall(SYS_clock_nanosleep, CLOCK_MONOTONIC, TIMER_ABSTIME,
                   &deadline, 0) == 0);
     CHECK(clock_gettime(CLOCK_MONOTONIC, &after) == 0);
     long long elapsed_ns = (long long)(after.tv_sec - before.tv_sec)
-                         * 1_000_000_000LL + after.tv_nsec - before.tv_nsec;
-    CHECK(elapsed_ns >= 30_000_000LL && elapsed_ns < 1_000_000_000LL);
+                         * 1000000000LL + after.tv_nsec - before.tv_nsec;
+    CHECK(elapsed_ns >= 30000000LL && elapsed_ns < 1000000000LL);
 
     struct sigaction action = { 0 };
     action.sa_handler = on_signal;
