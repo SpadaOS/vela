@@ -45,6 +45,7 @@ pub const SYS_PPOLL: u64 = 271;
 pub const SYS_DUP: u64 = 32;
 pub const SYS_DUP2: u64 = 33;
 pub const SYS_GETPID: u64 = 39;
+pub const SYS_NANOSLEEP: u64 = 35;
 pub const SYS_MADVISE: u64 = 28;
 pub const SYS_SOCKET: u64 = 41;
 pub const SYS_CONNECT: u64 = 42;
@@ -114,6 +115,7 @@ pub const SYS_DUP3: u64 = 292;
 pub const SYS_PIPE2: u64 = 293;
 pub const SYS_PRLIMIT64: u64 = 302;
 pub const SYS_CLOCK_GETTIME: u64 = 228;
+pub const SYS_CLOCK_NANOSLEEP: u64 = 230;
 pub const SYS_GETRANDOM: u64 = 318;
 pub const SYS_STATX: u64 = 332;
 pub const SYS_UTIMENSAT: u64 = 280;
@@ -160,6 +162,7 @@ pub fn syscall_name(nr: u64) -> &'static str {
         SYS_GETCWD => "getcwd",
         SYS_CHDIR => "chdir",
         SYS_GETPID => "getpid",
+        SYS_NANOSLEEP => "nanosleep",
         SYS_READV => "readv",
         SYS_SCHED_YIELD => "sched_yield",
         SYS_GETUID => "getuid",
@@ -175,6 +178,7 @@ pub fn syscall_name(nr: u64) -> &'static str {
         SYS_SET_TID_ADDRESS => "set_tid_address",
         SYS_SET_ROBUST_LIST => "set_robust_list",
         SYS_CLOCK_GETTIME => "clock_gettime",
+        SYS_CLOCK_NANOSLEEP => "clock_nanosleep",
         SYS_GETRANDOM => "getrandom",
         SYS_RT_SIGACTION => "rt_sigaction",
         SYS_RT_SIGPROCMASK => "rt_sigprocmask",
@@ -250,7 +254,7 @@ pub fn syscall_name(nr: u64) -> &'static str {
 mod name_coverage_tests {
     use super::*;
 
-    const DISPATCHED: [u64; 62] = [
+    const DISPATCHED: [u64; 64] = [
         SYS_READ,
         SYS_WRITE,
         SYS_WRITEV,
@@ -280,6 +284,8 @@ mod name_coverage_tests {
         SYS_SET_TID_ADDRESS,
         SYS_SET_ROBUST_LIST,
         SYS_CLOCK_GETTIME,
+        SYS_NANOSLEEP,
+        SYS_CLOCK_NANOSLEEP,
         SYS_GETTIMEOFDAY,
         SYS_GETDENTS64,
         SYS_FCNTL,

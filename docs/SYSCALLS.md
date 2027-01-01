@@ -1,4 +1,4 @@
-# Vela syscall compatibility matrix (0.1.4 development)
+# Vela syscall compatibility matrix (0.2.0 development)
 
 > 状态约定（效仿 Gramine 的诚实标注）：
 > - ✅ 完整翻译
@@ -35,6 +35,7 @@
 | 28 | madvise | ⭕ | no-op |
 | 32 | dup | ✅ | 管道端复制共享缓冲 |
 | 33 | dup2 | ✅ | |
+| 35 | nanosleep | 🟨 | 相对 deadline；等待时释放共享状态锁；EINTR 返回剩余时间 |
 | 41 | socket | 🟨 | Windows IPv4/IPv6 TCP/UDP；支持 NONBLOCK/CLOEXEC 标志；非 Windows Host 未实现 |
 | 42/49/50 | connect/bind/listen | 🟨 | 真实原生 socket、保留显式 bind；EINPROGRESS/EALREADY/EISCONN、readiness/SO_ERROR 和错误清除 |
 | 43/288 | accept/accept4 | 🟨 | TCP 接入及 NONBLOCK/CLOEXEC 标志；当前入口不写回 peer sockaddr |
@@ -77,6 +78,7 @@
 | 202 | futex | ✅ | `FUTEX_WAIT`/`FUTEX_WAKE`、private flag；超时返回 `ETIMEDOUT` |
 | 218 | set_tid_address | ✅ | 每线程 clear-tid 地址；线程退出时清零并唤醒 joiner |
 | 228 | clock_gettime | ✅ | REALTIME / MONOTONIC |
+| 230 | clock_nanosleep | 🟨 | REALTIME / MONOTONIC；相对等待和 TIMER_ABSTIME；BOOTTIME/PROCESS_CPUTIME 报 EOPNOTSUPP，其他 clock/flags 报 EINVAL |
 | 231 | exit_group | ✅ | |
 | 257 | openat | 🟨 | dirfd 支持目录 fd 相对路径（`..` 拒绝）；O_EXCL/O_TRUNC/O_APPEND/O_CLOEXEC |
 | 262 | newfstatat | 🟨 | AT_EMPTY_PATH；dirfd 相对路径同 openat |

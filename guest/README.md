@@ -1,4 +1,4 @@
-# Guest 资产与验收（0.1.4）
+# Guest 资产与验收（0.2.0 开发中）
 
 `guest/src` 是 Linux x86_64 PIE 测试源码。使用固定 Zig 0.13.0；不把本机较新 Zig 编译成功当作固定工具链验证。
 
@@ -7,7 +7,7 @@ cargo build --workspace --release
 .\scripts\build-guests.ps1
 ```
 
-脚本生成 hello/torture/tls/bench，并编译静态 musl、文件/pipe/fork/exec、pthread、signal、socket/epoll 和并发 guest。`hello-dyn` 与 `ld-musl-x86_64.so.1` 是仓库提供的动态程序和 musl 1.2.5 loader fixture，不由该脚本重建。构建及验收都核对二者 SHA-256 和程序的 `PT_INTERP`；固定 Zig 0.13.0 的内置 musl 即使传入 `-dynamic` 仍会生成静态 PIE，不能代替动态测试。验收在 auto/VEH/island 三种模式中核对动态加载日志和输出。
+脚本生成 hello/torture/tls/bench，并编译静态 musl、文件/pipe/fork/exec、pthread、signal/sleep、socket/epoll 和并发 guest。`hello-dyn` 与 `ld-musl-x86_64.so.1` 是仓库提供的动态程序和 musl 1.2.5 loader fixture，不由该脚本重建。构建及验收都核对二者 SHA-256 和程序的 `PT_INTERP`；固定 Zig 0.13.0 的内置 musl 即使传入 `-dynamic` 仍会生成静态 PIE，不能代替动态测试。验收在 auto/VEH/island 三种模式中核对动态加载日志和输出。
 
 BusyBox 1.36.1 源码 SHA-256 固定在 `tools/build-busybox.sh`。构建要求 MSYS2 make/gcc/bzip2/diffutils/curl，脚本核对 Zig 0.13.0，修复 ash NULL 指针运算及 gzip/解压的未对齐访问，保留 sanitizer。
 
@@ -25,6 +25,7 @@ bash tools/build-busybox.sh
 | socket-edge-test | IPv6、connect/SO_ERROR、accept4、timeouts/options、UDP sendmsg/recvmsg/TRUNC、坏地址不消费数据、SIGPIPE/NOSIGNAL、CLOEXEC |
 | epoll-test | 公平性、dup/close/fd 复用、并发 ADD/DEL、pipe、拒绝不支持的 flags/targets |
 | signal-wait-test | 每线程 mask、tkill/tgkill、非零 syscall、altstack、SIMD、ppoll/pselect/epoll/futex/socket 中断、socket SA_RESTART |
+| sleep-test | timespec/clock/flags 校验、相对与绝对 deadline、EINTR 和剩余时间写回 |
 | signal-lifecycle-test | fork dispositions/mask/pending、wait4 EINTR、回收前 SIGCHLD、exec reset/mask/pending |
 | island-test | 必须实际安装 island；寄存器/flags/SIMD/red zone、fork、并发 clone 迁移 cell |
 

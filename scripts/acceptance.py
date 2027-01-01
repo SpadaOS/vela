@@ -99,6 +99,22 @@ class Harness:
             def busy(label, *args, **kwargs):
                 return self.guest(label, "busybox", *args, root=root, **kwargs)
 
+            sleep_started = time.monotonic()
+            busy("sleep-one-second", "sleep", "1")
+            sleep_elapsed = time.monotonic() - sleep_started
+            assert 0.8 <= sleep_elapsed <= 10, (
+                f"sleep 1 did not wait for its requested duration ({sleep_elapsed:.3f}s)"
+            )
+            busy("sleep-zero", "sleep", "0")
+            _, _, invalid_sleep_code = busy(
+                "sleep-invalid", "sleep", "not-a-duration", expected=None
+            )
+            assert invalid_sleep_code != 0, "sleep must reject an invalid duration"
+            out, _, _ = busy("printf-string", "printf", "%s", "ok")
+            assert out == b"ok", f"printf %s: wrong bytes {out!r}"
+            out, _, _ = busy("printf-integer", "printf", "%s-%d", "vela", "4")
+            assert out == b"vela-4", f"printf mixed formats: wrong bytes {out!r}"
+
             out, _, _ = busy("grep", "grep", "needle", "/data/input.txt")
             assert out == b"needle\n", f"grep: wrong bytes {out!r}"
             out, _, _ = busy("find", "find", "/data", "-name", "input.txt")
@@ -261,7 +277,7 @@ def main():
         piped, _, _ = harness.guest("pipe-b", "pipe-b", stdin=out)
         assert b"29 bytes, 3 lines" in piped, f"pipe output mismatch: {piped!r}"
         for enabled, names in ((args.threads, ["pthread-test"]),
-                               (args.signals, ["signal-test", "signal-wait-test", "signal-lifecycle-test"]),
+                               (args.signals, ["signal-test", "signal-wait-test", "sleep-test", "signal-lifecycle-test"]),
                                (args.network, ["socket-test", "socket-edge-test", "network-concurrency-test", "epoll-test"])):
             if enabled:
                 for name in names:

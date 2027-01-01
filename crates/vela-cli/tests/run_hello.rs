@@ -4,6 +4,54 @@
 #![cfg(windows)]
 
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_TEST_DIR: AtomicU64 = AtomicU64::new(0);
+
+struct TestDir(std::path::PathBuf);
+
+impl TestDir {
+    fn new(label: &str) -> Self {
+        for _ in 0..128 {
+            let id = NEXT_TEST_DIR.fetch_add(1, Ordering::Relaxed);
+            let path =
+                std::env::temp_dir().join(format!("vela-it-{label}-{}-{id}", std::process::id()));
+            match std::fs::create_dir(&path) {
+                Ok(()) => return Self(path),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("create test directory {}: {error}", path.display()),
+            }
+        }
+        panic!("could not allocate a unique test directory for {label}");
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn generate_hello(path: &std::path::Path) {
+    let gen = Command::new(env!("CARGO_BIN_EXE_vela-mkhello"))
+        .arg(path)
+        .output()
+        .expect("spawn mkhello");
+    assert!(gen.status.success(), "mkhello failed: {gen:?}");
+}
+
+fn generate_guest(name: &str, path: &std::path::Path) {
+    let gen = Command::new(env!("CARGO_BIN_EXE_vela-mkguest"))
+        .arg(name)
+        .arg(path)
+        .output()
+        .expect("spawn mkguest");
+    assert!(gen.status.success(), "mkguest {name} failed: {gen:?}");
+}
 
 fn vela() -> Command {
     Command::new(env!("CARGO_BIN_EXE_vela"))
@@ -11,15 +59,9 @@ fn vela() -> Command {
 
 #[test]
 fn run_hello_prints_and_exits_zero() {
-    let dir = std::env::temp_dir().join("vela-it-hello");
-    std::fs::create_dir_all(&dir).unwrap();
-    let elf = dir.join("hello");
-
-    let gen = Command::new(env!("CARGO_BIN_EXE_vela-mkhello"))
-        .arg(&elf)
-        .output()
-        .expect("spawn mkhello");
-    assert!(gen.status.success(), "mkhello failed: {gen:?}");
+    let dir = TestDir::new("hello");
+    let elf = dir.path().join("hello");
+    generate_hello(&elf);
 
     let out = vela().arg("run").arg(&elf).output().expect("spawn vela");
     assert!(
@@ -36,9 +78,9 @@ fn run_hello_prints_and_exits_zero() {
 
 #[test]
 fn verbose_log_goes_to_stderr() {
-    let dir = std::env::temp_dir().join("vela-it-hello");
-    std::fs::create_dir_all(&dir).unwrap();
-    let elf = dir.join("hello");
+    let dir = TestDir::new("verbose-hello");
+    let elf = dir.path().join("hello");
+    generate_hello(&elf);
     let out = vela()
         .arg("run")
         .arg(&elf)
@@ -60,9 +102,8 @@ fn verbose_log_goes_to_stderr() {
 
 #[test]
 fn rejects_pe_binary() {
-    let dir = std::env::temp_dir().join("vela-it-pe");
-    std::fs::create_dir_all(&dir).unwrap();
-    let pe = dir.join("fake.exe");
+    let dir = TestDir::new("pe");
+    let pe = dir.path().join("fake.exe");
     std::fs::write(&pe, b"MZ\x90\x00not an elf").unwrap();
     let out = vela().arg("run").arg(&pe).output().expect("spawn vela");
     assert_ne!(out.status.code(), Some(0));
@@ -95,15 +136,9 @@ fn version_and_help() {
 /// 综合压测 guest：双段（RX+RW）加载 + brk/mmap/uname/getrandom/writev 全链路。
 #[test]
 fn run_torture_guest() {
-    let dir = std::env::temp_dir().join("vela-it-torture");
-    std::fs::create_dir_all(&dir).unwrap();
-    let elf = dir.join("torture");
-    let gen = Command::new(env!("CARGO_BIN_EXE_vela-mkguest"))
-        .arg("torture")
-        .arg(&elf)
-        .output()
-        .expect("spawn mkguest");
-    assert!(gen.status.success(), "mkguest failed: {gen:?}");
+    let dir = TestDir::new("torture");
+    let elf = dir.path().join("torture");
+    generate_guest("torture", &elf);
 
     let out = vela().arg("run").arg(&elf).output().expect("spawn vela");
     assert!(
@@ -119,15 +154,9 @@ fn run_torture_guest() {
 /// 仅在 CPU+OS 支持 FSGSBASE 时运行。
 #[test]
 fn run_tls_guest() {
-    let dir = std::env::temp_dir().join("vela-it-tls");
-    std::fs::create_dir_all(&dir).unwrap();
-    let elf = dir.join("tls");
-    let gen = Command::new(env!("CARGO_BIN_EXE_vela-mkguest"))
-        .arg("tls")
-        .arg(&elf)
-        .output()
-        .expect("spawn mkguest");
-    assert!(gen.status.success(), "mkguest failed: {gen:?}");
+    let dir = TestDir::new("tls");
+    let elf = dir.path().join("tls");
+    generate_guest("tls", &elf);
 
     let out = vela()
         .args(["run", "--soft-tls"])
@@ -183,22 +212,23 @@ fn run_musl_hello() {
 /// file-io guest（0.0.2 M1 出口）：musl C 程序验收
 /// open/write/lseek/read/fstat/stat/fcntl/opendir(getdents64)/getcwd 全链路。
 /// 产物 guest/bin/file-io 由 zig cc 交叉编译（见 guest/src/file-io.c 头注释）。
-/// 需要 FSGSBASE（musl TLS），缺失时跳过；写入 C:\Windows\Temp 的产物由本测试清理。
+/// 使用 soft-TLS 和独立 root，不依赖 FSGSBASE 或宿主固定目录。
 #[test]
 fn run_file_io_guest() {
-    if !vela_sys::windows::fs_base_supported() {
-        eprintln!("skip: FSGSBASE unavailable; file-io also requires host directory access");
-        return;
-    }
     let elf = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../guest/bin/file-io");
     if !elf.exists() {
         eprintln!("skip: guest/bin/file-io not built (see guest/src/file-io.c)");
         return;
     }
-    let out = vela().arg("run").arg(&elf).output().expect("spawn vela");
+    let root = TestDir::new("file-io-root");
+    std::fs::create_dir_all(root.path().join("mnt/c/Windows/Temp")).unwrap();
+    let out = vela()
+        .args(["run", "--soft-tls", "--root"])
+        .arg(root.path())
+        .arg(&elf)
+        .output()
+        .expect("spawn vela");
     let stdout = String::from_utf8_lossy(&out.stdout);
-    // 无论成败都尝试清理 guest 写入的文件（C:\Windows\Temp）
-    let _ = std::fs::remove_file(r"C:\Windows\Temp\vela-file-io.txt");
     assert!(
         out.status.success(),
         "exit={:?} stdout={} stderr={}",

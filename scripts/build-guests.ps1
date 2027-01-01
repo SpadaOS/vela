@@ -10,9 +10,9 @@ try {
         & "target/$Profile/vela-mkguest.exe" $name "guest/bin/$name"
         if ($LASTEXITCODE) { throw "mkguest $name failed" }
     }
-    $threaded = @('pthread-test', 'network-concurrency-test', 'signal-wait-test', 'epoll-test', 'signal-lifecycle-test')
+    $threaded = @('pthread-test', 'network-concurrency-test', 'signal-wait-test', 'sleep-test', 'epoll-test', 'signal-lifecycle-test')
     $sources = @('hello-musl', 'file-io', 'fs-exec', 'fork-test', 'pipe-a', 'pipe-b',
-        'pthread-test', 'signal-test', 'socket-test', 'network-concurrency-test',
+        'pthread-test', 'signal-test', 'sleep-test', 'socket-test', 'network-concurrency-test',
         'epoll-test', 'signal-wait-test', 'socket-edge-test', 'signal-lifecycle-test')
     foreach ($name in $sources) {
         $compilerArgs = @('cc', '-target', 'x86_64-linux-musl', '-fPIE', '-pie', '-O2')
