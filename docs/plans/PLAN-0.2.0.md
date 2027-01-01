@@ -9,10 +9,10 @@
 | M0 可信测试基线 | 完成 | benchmark syscall site 漏登记已有回归；集成 fixture 已独立。fmt、Clippy 和 workspace tests 三轮通过；[M0 CI](https://github.com/SpadaOS/vela/actions/runs/53184375170) 的 BusyBox acceptance 通过 78 项。 |
 | M1 时间与常用输出 | 完成 | `nanosleep`/`clock_nanosleep`、锁外等待、EINTR remainder 与 printf 回归通过。Windows CI run 53196384585 的源码和 ZIP 各通过 100 项，包含 sleep/printf auto/VEH 矩阵。证据见 [`docs/validation/0.2.0-m1.md`](../validation/0.2.0-m1.md)。 |
 | M2 映像生命周期 | 完成 | fork 恢复区间分离 guest 映射类别与 Windows backing；exec/munmap 按 backing 释放。CI run 53196384585 的源码和 ZIP 各通过 100 项，六次 fork/exec pipeline 无释放失败日志。证据见 [`docs/validation/0.2.0-m2.md`](../validation/0.2.0-m2.md)。 |
-| M3 BusyBox 工作流 | 实现中 | `sched_getaffinity` 与 `/dev/null`、`/dev/zero` 路径映射已实现，ash sleep/pipe/gzip/tar 工作流在 auto/VEH 下各三轮通过；111 项本地 acceptance 通过。硬/符号链接和 `df`/statfs 保持明确失败。证据见 [`docs/validation/0.2.0-m3.md`](../validation/0.2.0-m3.md)，M3 提交后的 CI 待确认。 |
-| M4 回归与发行包 | 未开始 | — |
+| M3 BusyBox 工作流 | 完成 | `sched_getaffinity` 与 `/dev/null`、`/dev/zero` 路径映射已实现。111 项本地 acceptance 通过，GitHub CI run 53218821926 的源码与 ZIP 也各通过 111 项。ash sleep/pipe/gzip/tar 在 auto/VEH 下各三轮通过；硬/符号链接和 `df`/statfs 是明确限制。证据见 [`docs/validation/0.2.0-m3.md`](../validation/0.2.0-m3.md)。 |
+| M4 回归与发行包 | 进行中 | 已修正 accept 地址、`--env` 空值/删除、doctor soft-TLS 说明等漂移，补充 Unreleased 与 CLI 文案回归。M3 CI run 53218821926 的源码和 ZIP 各通过 111 项；M4 这批文档/CLI 修改的 CI 待确认。 |
 
-BusyBox `printf '%s' ok` 与 `printf '%s-%d' vela 4` 已在旧 guest 上复现相同 UD1/非法指令，崩溃点对应 BusyBox `coreutils/printf.c` 中对 NULL `have_width` 做指针减法。构建脚本已增加 NULL 守卫；固定 Zig 0.13.0 的 CI 重建 BusyBox 后，两种格式在 auto/VEH 下均通过逐字节验收。扩展矩阵的 CI 确认仍待推送后完成。
+BusyBox `printf '%s' ok` 与 `printf '%s-%d' vela 4` 已在旧 guest 上复现相同 UD1/非法指令，崩溃点对应 BusyBox `coreutils/printf.c` 中对 NULL `have_width` 做指针减法。构建脚本已增加 NULL 守卫；GitHub CI run 53218821926 以固定 Zig 0.13.0 重建 BusyBox，并在源码构建与 ZIP 验收中验证 auto/VEH 两种格式均逐字节通过。
 
 ## 版本目标
 
@@ -58,7 +58,7 @@ Windows x86_64 用户可以运行可信的静态或 musl 动态 Linux x86_64 命
 
 ### 文档状态差异
 
-README、CHANGELOG 和 SECURITY 仍显示发布前状态，虽然仓库当前有 `v0.1.4` 发布标签。文档中关于 accept 地址写回、`--env K=`、doctor 的 soft-TLS 提示等内容也存在与实现不一致之处。这些是版本交付收尾问题，不应混作 0.2.0 的功能已完成证据。0.2.0 合并和发布阶段统一修正文档及版本状态。
+README 与 SECURITY 已准确标出 `v0.1.4` 为当前发布版和 `0.2.x` 为开发中；CHANGELOG 顶部保留 0.2.0 Unreleased。M4 已把 syscall 矩阵改为描述 accept 地址/长度写回，把 CLI help 改为 `K=` 设空、`K` 删除，并将 doctor 的 soft-TLS 描述为显式选择。对应集成与单元回归已加入，本轮 GitHub CI 仍待确认。
 
 ## 范围与不变量
 

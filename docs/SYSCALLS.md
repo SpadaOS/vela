@@ -38,7 +38,7 @@
 | 35 | nanosleep | 🟨 | 相对 deadline；等待时释放共享状态锁；EINTR 返回剩余时间 |
 | 41 | socket | 🟨 | Windows IPv4/IPv6 TCP/UDP；支持 NONBLOCK/CLOEXEC 标志；非 Windows Host 未实现 |
 | 42/49/50 | connect/bind/listen | 🟨 | 真实原生 socket、保留显式 bind；EINPROGRESS/EALREADY/EISCONN、readiness/SO_ERROR 和错误清除 |
-| 43/288 | accept/accept4 | 🟨 | TCP 接入及 NONBLOCK/CLOEXEC 标志；当前入口不写回 peer sockaddr |
+| 43/288 | accept/accept4 | 🟨 | TCP 接入及 NONBLOCK/CLOEXEC 标志；写回 peer sockaddr 和实际 addrlen，支持 NULL 地址及容量截断 |
 | 44/45 | sendto/recvfrom | 🟨 | TCP/UDP 数据收发；按 Linux sockaddr 转换地址 |
 | 46/47 | sendmsg/recvmsg | 🟨 | 普通 iovec 数据；不支持 SCM_RIGHTS 等 ancillary data |
 | 48/51/52 | shutdown/getsockname/getpeername | 🟨 | Windows socket contract 子集 |

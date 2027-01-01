@@ -131,6 +131,26 @@ fn version_and_help() {
     );
     let h = vela().arg("--help").output().unwrap();
     assert!(String::from_utf8_lossy(&h.stdout).is_empty() || h.status.success());
+    let help = String::from_utf8_lossy(&h.stderr);
+    assert!(
+        help.contains("K= 设为空值"),
+        "--env empty-value help drifted: {help}"
+    );
+    assert!(
+        help.contains("--env K 删除"),
+        "--env deletion help drifted: {help}"
+    );
+}
+
+#[test]
+fn doctor_marks_soft_tls_as_an_explicit_choice() {
+    let out = vela().arg("doctor").output().expect("spawn doctor");
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("explicit --soft-tls emulates guest FS access"),
+        "doctor soft-TLS wording drifted: {stdout}"
+    );
 }
 
 /// 综合压测 guest：双段（RX+RW）加载 + brk/mmap/uname/getrandom/writev 全链路。

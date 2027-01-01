@@ -39,4 +39,6 @@ python scripts/acceptance.py --exe target/release/vela.exe --guests guest/bin --
 
 gzip 压缩/解压逐字节校验、tar 真正提取、损坏输入/失败 producer 必须失败；wget 实际下载二进制并核对 SHA-256，404/截断响应必须失败；nc 核对双向二进制和 EOF。软 TLS 是诊断/CI 路径，无硬件 FS 性能结论。
 
+BusyBox 的 `nproc` 在 auto/VEH 下检查返回有效正整数；ash 批处理把 `printf`、真实等待、管道、gzip 测试和 tar 创建组合起来，在两种 trap 下各重复三轮并核对落盘内容。硬链接、符号链接和 `df` 暂属显式失败用例，要求非零退出，不允许生成伪成功产物。
+
 `scripts/package.py` 复制这些 guest 和验收脚本到发布 ZIP，在源码目录之外解压，再执行同一套验收；不调用 cargo 重建替换包内二进制。

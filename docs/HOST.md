@@ -1,4 +1,4 @@
-# Host 契约（0.1.4）
+# Host 契约（0.2.0 开发中）
 
 `vela-sys::Host` 是 runtime 与宿主之间的边界，由 HostMem、HostFileOps、HostTime、HostTls、HostTrap 和 HostProc 组成。Windows x86_64 是唯一可运行宿主；LinuxDev 用于逻辑测试，SpadaOS 保持 Unimplemented。runtime、loader、fs 不访问 Windows API。
 
