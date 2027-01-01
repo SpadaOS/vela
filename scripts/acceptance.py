@@ -99,21 +99,26 @@ class Harness:
             def busy(label, *args, **kwargs):
                 return self.guest(label, "busybox", *args, root=root, **kwargs)
 
-            sleep_started = time.monotonic()
-            busy("sleep-one-second", "sleep", "1")
-            sleep_elapsed = time.monotonic() - sleep_started
-            assert 0.8 <= sleep_elapsed <= 10, (
-                f"sleep 1 did not wait for its requested duration ({sleep_elapsed:.3f}s)"
-            )
-            busy("sleep-zero", "sleep", "0")
-            _, _, invalid_sleep_code = busy(
-                "sleep-invalid", "sleep", "not-a-duration", expected=None
-            )
-            assert invalid_sleep_code != 0, "sleep must reject an invalid duration"
-            out, _, _ = busy("printf-string", "printf", "%s", "ok")
-            assert out == b"ok", f"printf %s: wrong bytes {out!r}"
-            out, _, _ = busy("printf-integer", "printf", "%s-%d", "vela", "4")
-            assert out == b"vela-4", f"printf mixed formats: wrong bytes {out!r}"
+            for trap in ("auto", "veh"):
+                sleep_started = time.monotonic()
+                busy(f"sleep-one-second-{trap}", "sleep", "1", trap=trap)
+                sleep_elapsed = time.monotonic() - sleep_started
+                assert 0.8 <= sleep_elapsed <= 10, (
+                    f"sleep 1 ({trap}) did not wait for its requested duration "
+                    f"({sleep_elapsed:.3f}s)"
+                )
+                busy(f"sleep-zero-{trap}", "sleep", "0", trap=trap)
+                _, _, invalid_sleep_code = busy(
+                    f"sleep-invalid-{trap}", "sleep", "not-a-duration",
+                    expected=None, trap=trap
+                )
+                assert invalid_sleep_code != 0, f"sleep ({trap}) accepted invalid duration"
+                out, _, _ = busy(f"printf-string-{trap}", "printf", "%s", "ok", trap=trap)
+                assert out == b"ok", f"printf %s ({trap}): wrong bytes {out!r}"
+                out, _, _ = busy(
+                    f"printf-integer-{trap}", "printf", "%s-%d", "vela", "4", trap=trap
+                )
+                assert out == b"vela-4", f"printf mixed formats ({trap}): wrong bytes {out!r}"
 
             out, _, _ = busy("grep", "grep", "needle", "/data/input.txt")
             assert out == b"needle\n", f"grep: wrong bytes {out!r}"
