@@ -1003,7 +1003,7 @@ impl HostMem for WindowsHost {
         // Windows 仅能按 reserve 基址整块释放（规格 5.2）；runtime 已按整块登记
         // SAFETY: addr 为 VirtualAlloc 返回的基址，失败由调用方按 best-effort 处理
         if unsafe { VirtualFree(addr as *mut c_void, 0, MEM_RELEASE) } == 0 {
-            Err(HostError::Invalid)
+            Err(HostError::NativeCode(unsafe { GetLastError() }))
         } else {
             Ok(())
         }
@@ -1083,7 +1083,7 @@ impl HostMem for WindowsHost {
     unsafe fn unmap_view(&self, addr: usize) -> Result<(), HostError> {
         // SAFETY: addr 为 MapViewOfFileEx 返回的视图基址（MemRegistry 登记保证）
         if unsafe { UnmapViewOfFile(addr as *mut c_void) } == 0 {
-            Err(HostError::Invalid)
+            Err(HostError::NativeCode(unsafe { GetLastError() }))
         } else {
             Ok(())
         }
@@ -1095,7 +1095,7 @@ impl HostMem for WindowsHost {
         }
         // SAFETY: addr..addr+len 属于本宿主分配的 reserve（调用方保证）
         if unsafe { VirtualFree(addr as *mut c_void, len, MEM_DECOMMIT) } == 0 {
-            Err(HostError::Invalid)
+            Err(HostError::NativeCode(unsafe { GetLastError() }))
         } else {
             Ok(())
         }
@@ -2768,9 +2768,7 @@ pub fn map_section_at(h: isize, base: u64, _len: u64) -> Result<usize, HostError
 pub fn unmap_section_view(addr: usize) -> Result<(), HostError> {
     // SAFETY: addr 来自 MapViewOfFileEx 成功返回
     if unsafe { UnmapViewOfFile(addr as *mut c_void) } == 0 {
-        return Err(HostError::Other(file_ops::os_to_errno(
-            unsafe { GetLastError() } as i32,
-        )));
+        return Err(HostError::NativeCode(unsafe { GetLastError() }));
     }
     Ok(())
 }

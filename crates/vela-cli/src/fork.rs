@@ -956,8 +956,10 @@ pub fn internal_fork_main(opts: &crate::RunOpts, meta_handle: isize) -> i32 {
         // 2. 区间恢复：MapViewOfFileEx 回客户原地址（指针一致性前提）
         let mut mem = vela_runtime::mem::MemRegistry::default();
         for r in &meta.ranges {
+            // A fork child maps every snapshot with MapViewOfFileEx. A
+            // copied file mapping is now private snapshot memory, so retain
+            // anonymous guest semantics while recording the view backing.
             let kind = match r.kind {
-                1 => MemKind::FileView,
                 2 | 3 => MemKind::Island, // 岛页 / 不可变共享（T2.7/T4.1）
                 _ => MemKind::Reserve,
             };
@@ -970,12 +972,7 @@ pub fn internal_fork_main(opts: &crate::RunOpts, meta_handle: isize) -> i32 {
                 );
                 return 1;
             }
-            let range = match kind {
-                MemKind::FileView => MemRange::view(r.start, r.len),
-                MemKind::Island => MemRange::island(r.start, r.len),
-                MemKind::Reserve => MemRange::reserve(r.start, r.len),
-            };
-            mem.add(range);
+            mem.add(MemRange::fork_view(r.start, r.len, kind));
         }
 
         // 3. 重建 LoadedImage（host_addr == vaddr，同进程映射约定）

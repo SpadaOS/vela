@@ -80,8 +80,10 @@ class Harness:
                                  f"stderr={stderr[-3000:]!r}")
         return stdout, stderr, process.returncode
 
-    def guest(self, label, name, *args, root=None, trap="auto", **kwargs):
+    def guest(self, label, name, *args, root=None, trap="auto", verbose=False, **kwargs):
         options = ["run", "--soft-tls", f"--trap={trap}"]
+        if verbose:
+            options.append("-v")
         if root is not None:
             options += ["--root", str(root)]
         return self.run(label, [*options, (self.guests / name).as_posix(), *args], **kwargs)
@@ -119,6 +121,18 @@ class Harness:
                     f"printf-integer-{trap}", "printf", "%s-%d", "vela", "4", trap=trap
                 )
                 assert out == b"vela-4", f"printf mixed formats ({trap}): wrong bytes {out!r}"
+
+            for trap in ("auto", "veh"):
+                for iteration in range(3):
+                    out, trace, _ = busy(
+                        f"fork-exec-pipeline-{trap}-{iteration}",
+                        "sh", "-c", "echo hello | wc -c", trap=trap, verbose=True
+                    )
+                    assert out == b"6\n", f"fork/exec pipeline ({trap}/{iteration}): {out!r}"
+                    assert b"execve release failed:" not in trace, (
+                        f"fork/exec pipeline ({trap}/{iteration}) reported an old-image "
+                        "release failure"
+                    )
 
             out, _, _ = busy("grep", "grep", "needle", "/data/input.txt")
             assert out == b"needle\n", f"grep: wrong bytes {out!r}"

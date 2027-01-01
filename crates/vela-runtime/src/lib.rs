@@ -651,12 +651,18 @@ pub fn host_err_to_errno(e: &HostError) -> i32 {
         HostError::TimedOut => abi::ETIMEDOUT,
         HostError::Unimplemented => abi::ENOSYS,
         HostError::Other(c) => *c,
+        HostError::NativeCode(_) => abi::EIO,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_host_error_stays_diagnostic_and_maps_to_eio() {
+        assert_eq!(host_err_to_errno(&HostError::NativeCode(487)), abi::EIO);
+    }
 
     #[test]
     fn fd_dup_flags_drop_cloexec_but_keep_status_flags() {

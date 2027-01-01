@@ -335,6 +335,8 @@ pub enum HostError {
     TimedOut,
     Unimplemented,
     Other(i32),
+    /// Native platform error preserved for resource-lifecycle diagnostics.
+    NativeCode(u32),
 }
 
 impl std::fmt::Display for HostError {
@@ -348,6 +350,7 @@ impl std::fmt::Display for HostError {
             HostError::TimedOut => write!(f, "timed out"),
             HostError::Unimplemented => write!(f, "unimplemented on this host"),
             HostError::Other(e) => write!(f, "host error {e}"),
+            HostError::NativeCode(e) => write!(f, "native host error {e}"),
         }
     }
 }

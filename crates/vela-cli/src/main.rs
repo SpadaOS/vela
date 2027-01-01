@@ -600,16 +600,30 @@ fn release_pending_exec(st: &mut GuestState) {
     let pending = std::mem::take(&mut st.exec_pending_release);
     let mut failed = 0u64;
     for r in pending {
-        let result = match r.kind {
-            vela_runtime::mem::MemKind::FileView => unsafe { st.host.unmap_view(r.start as usize) },
-            vela_runtime::mem::MemKind::Reserve | vela_runtime::mem::MemKind::Island => unsafe {
+        let result = match r.backing {
+            vela_runtime::mem::MemBacking::FileView => unsafe {
+                st.host.unmap_view(r.start as usize)
+            },
+            vela_runtime::mem::MemBacking::ForkSectionView => {
+                st.host.unmap_section_view(r.start as usize)
+            }
+            vela_runtime::mem::MemBacking::Reserve => unsafe {
                 usize::try_from(r.len)
                     .map_err(|_| vela_sys::HostError::Invalid)
                     .and_then(|len| st.host.unmap(r.start as usize, len))
             },
         };
-        if result.is_err() {
+        if let Err(error) = result {
             failed = failed.saturating_add(r.len);
+            if logx::enabled() {
+                eprintln!(
+                    "[vela] execve release failed: kind={:?} backing={:?} start={:#x} len={} KiB host={error:?}",
+                    r.kind,
+                    r.backing,
+                    r.start,
+                    r.len / 1024
+                );
+            }
         }
     }
     if failed != 0 {

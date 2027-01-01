@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | M0 可信测试基线 | 完成 | benchmark syscall site 漏登记已有回归；集成 fixture 已独立。fmt、Clippy 和 workspace tests 三轮通过；[M0 CI](https://github.com/SpadaOS/vela/actions/runs/53184375170) 的 BusyBox acceptance 通过 78 项。 |
 | M1 时间与常用输出 | 首轮通过，扩展矩阵 CI 待确认 | `nanosleep`/`clock_nanosleep`、锁外等待、EINTR remainder 与 guest 回归已实现。固定工具链 CI 的源码和 ZIP 各通过 89 项；把 BusyBox sleep/printf 扩至 auto/VEH 后，解压 ZIP 本地复跑 94 项通过。证据见 [`docs/validation/0.2.0-m1.md`](../validation/0.2.0-m1.md)。 |
-| M2 映像生命周期 | 未开始 | — |
+| M2 映像生命周期 | 实现中，本地完整门禁通过 | fork 恢复区间现分别记录 guest 映射类别与 Windows backing；exec/munmap 按 backing 释放。100 项本地 acceptance 通过，auto/VEH 下六次 shell fork/exec pipeline 无释放失败日志；待推送后跑 CI。证据见 [`docs/validation/0.2.0-m2.md`](../validation/0.2.0-m2.md)。 |
 | M3 BusyBox 工作流 | 未开始 | — |
 | M4 回归与发行包 | 未开始 | — |
 
@@ -120,6 +120,8 @@ README、CHANGELOG 和 SECURITY 仍显示发布前状态，虽然仓库当前有
 - 保留既有边界。多线程 fork 与 socket/epoll fd 的 fork 继承只有在另立设计和完整资源共享证明后才可扩展。
 
 **退出门槛** fork/exec 对照在 auto/VEH 下重复通过。释放失败可定位到具体映射及宿主返回值。重复测试不产生增长中的未解释释放债务。若有有意保留的延迟释放，文档和计数必须准确区分它与失败。
+
+**当前证据（2027-01-01）** fork 子进程通过 `MapViewOfFileEx` 恢复快照，因此恢复区间即使 guest 侧表现为匿名 reserve 或 island，宿主 backing 仍是 section view。旧映像回收曾按 guest 类别调用 `VirtualFree`，造成约 17 MiB 的释放失败诊断。当前实现将这两类信息分开，并对 fork section view 使用 `UnmapViewOfFile`；Windows 释放失败日志保留原生错误码。完整本地 acceptance 通过 100 项，shell `echo hello | wc -c` 在 auto/VEH 各重复三次且没有释放失败日志。CI 尚待本次推送后确认，因此 M2 暂不标记完成。
 
 ### M3 完成一个 BusyBox 批处理兼容切片
 

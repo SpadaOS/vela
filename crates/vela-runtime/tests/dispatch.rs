@@ -4,7 +4,7 @@
 use std::sync::Mutex;
 
 use vela_abi as abi;
-use vela_runtime::mem::{LoadedImage, MemRange, Segment};
+use vela_runtime::mem::{LoadedImage, MemKind, MemRange, Segment};
 use vela_runtime::{dispatch, GuestFd, GuestProcess};
 use vela_sys::{
     Host, HostDir, HostDirEntry, HostError, HostFile, HostFileKind, HostFileOps, HostMem, HostOpen,
@@ -19,6 +19,8 @@ struct MockHost {
     allocs: Mutex<std::collections::HashMap<usize, std::alloc::Layout>>,
     /// map_file 分配的"视图"基址集合（跨 kind 释放原语校验用）。
     views: Mutex<std::collections::HashSet<usize>>,
+    /// fork section 映射基址，必须走 UnmapViewOfFile 对应接口。
+    section_views: Mutex<std::collections::HashSet<usize>>,
 }
 
 impl MockHost {
@@ -28,6 +30,7 @@ impl MockHost {
             poll_timeouts: Mutex::new(Vec::new()),
             allocs: Mutex::new(std::collections::HashMap::new()),
             views: Mutex::new(std::collections::HashSet::new()),
+            section_views: Mutex::new(std::collections::HashSet::new()),
         }
     }
 
@@ -62,6 +65,10 @@ impl HostMem for MockHost {
         assert!(
             !self.views.lock().unwrap().contains(&addr),
             "reserve unmap used on a file view {addr:#x}"
+        );
+        assert!(
+            !self.section_views.lock().unwrap().contains(&addr),
+            "reserve unmap used on a fork section view {addr:#x}"
         );
         if let Some(l) = self.allocs.lock().unwrap().remove(&addr) {
             // SAFETY: addr 由本实现 alloc，配对 dealloc
@@ -259,7 +266,19 @@ impl HostTls for MockHost {}
 
 // trap/proc：mock 宿主不需要客户执行，默认桩即可
 impl vela_sys::HostTrap for MockHost {}
-impl vela_sys::HostProc for MockHost {}
+impl vela_sys::HostProc for MockHost {
+    fn unmap_section_view(&self, addr: usize) -> Result<(), HostError> {
+        assert!(
+            self.section_views.lock().unwrap().remove(&addr),
+            "unmap_section_view on a non-section address {addr:#x}"
+        );
+        if let Some(layout) = self.allocs.lock().unwrap().remove(&addr) {
+            // SAFETY: 测试用 section view 由本 MockHost 的 map 分配。
+            unsafe { std::alloc::dealloc(addr as *mut u8, layout) };
+        }
+        Ok(())
+    }
+}
 
 impl Host for MockHost {
     fn thread_exit(&self, code: i32) -> ! {
@@ -532,6 +551,28 @@ fn mmap_file_view_registers_and_unmaps_via_view_primitive() {
     assert_eq!(u, 0);
     assert!(host.views.lock().unwrap().is_empty());
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn munmap_fork_section_view_uses_section_unmap_primitive() {
+    let (host, mut proc, _addr) = setup(4096);
+    // 用 MockHost 分配可释放区间，再将其标记为 fork 子进程恢复的 section view。
+    // SAFETY: 返回的测试映射由 MockHost 持有并在 munmap 中配对释放。
+    let mapped = unsafe { host.map(0, 4096, HostProt::READ | HostProt::WRITE, true) }.unwrap();
+    host.section_views.lock().unwrap().insert(mapped);
+    proc.mem
+        .add(MemRange::fork_view(mapped as u64, 4096, MemKind::Reserve));
+
+    let result = dispatch(
+        &mut proc,
+        &host,
+        abi::SYS_MUNMAP,
+        [mapped as u64, 4096, 0, 0, 0, 0],
+    );
+
+    assert_eq!(result, 0);
+    assert!(host.section_views.lock().unwrap().is_empty());
+    assert!(!proc.mem.contains(mapped as u64, 1));
 }
 
 #[test]
