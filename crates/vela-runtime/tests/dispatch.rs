@@ -629,6 +629,7 @@ fn open_virtual_null_and_zero_devices() {
     let (host, mut proc, addr) = setup(4096);
     let path_addr = (addr + 0x100) as u64;
     let io_addr = (addr + 0x200) as u64;
+    let iov_addr = (addr + 0x300) as u64;
 
     let null_path = c"/dev/null";
     let zero_path = c"/dev/zero";
@@ -645,6 +646,8 @@ fn open_virtual_null_and_zero_devices() {
             zero_path.to_bytes_with_nul().len(),
         );
         std::ptr::write_bytes(io_addr as *mut u8, 0xA5, 8);
+        std::ptr::copy_nonoverlapping(io_addr.to_le_bytes().as_ptr(), iov_addr as *mut u8, 8);
+        std::ptr::copy_nonoverlapping(8u64.to_le_bytes().as_ptr(), (iov_addr + 8) as *mut u8, 8);
     }
 
     let null_fd = dispatch(
@@ -692,6 +695,76 @@ fn open_virtual_null_and_zero_devices() {
     // SAFETY: the successful read wrote these eight mapped bytes.
     let bytes = unsafe { std::slice::from_raw_parts(io_addr as *const u8, 8) };
     assert_eq!(bytes, &[0; 8]);
+
+    let null_read_only = dispatch(
+        &mut proc,
+        &host,
+        abi::SYS_OPEN,
+        [path_addr, abi::O_RDONLY, 0, 0, 0, 0],
+    );
+    assert!(null_read_only >= 0);
+    assert_eq!(
+        dispatch(
+            &mut proc,
+            &host,
+            abi::SYS_WRITE,
+            [null_read_only as u64, io_addr, 8, 0, 0, 0],
+        ),
+        -(abi::EBADF as i64)
+    );
+    assert_eq!(
+        dispatch(
+            &mut proc,
+            &host,
+            abi::SYS_WRITEV,
+            [null_read_only as u64, iov_addr, 1, 0, 0, 0],
+        ),
+        -(abi::EBADF as i64)
+    );
+    assert_eq!(
+        dispatch(
+            &mut proc,
+            &host,
+            abi::SYS_PWRITE64,
+            [null_read_only as u64, io_addr, 8, 0, 0, 0],
+        ),
+        -(abi::EBADF as i64)
+    );
+
+    let zero_write_only = dispatch(
+        &mut proc,
+        &host,
+        abi::SYS_OPEN,
+        [path_addr + 16, abi::O_WRONLY, 0, 0, 0, 0],
+    );
+    assert!(zero_write_only >= 0);
+    assert_eq!(
+        dispatch(
+            &mut proc,
+            &host,
+            abi::SYS_READ,
+            [zero_write_only as u64, io_addr, 8, 0, 0, 0],
+        ),
+        -(abi::EBADF as i64)
+    );
+    assert_eq!(
+        dispatch(
+            &mut proc,
+            &host,
+            abi::SYS_READV,
+            [zero_write_only as u64, iov_addr, 1, 0, 0, 0],
+        ),
+        -(abi::EBADF as i64)
+    );
+    assert_eq!(
+        dispatch(
+            &mut proc,
+            &host,
+            abi::SYS_PREAD64,
+            [zero_write_only as u64, io_addr, 8, 0, 0, 0],
+        ),
+        -(abi::EBADF as i64)
+    );
 }
 
 #[test]

@@ -332,6 +332,32 @@ pub(super) fn sys_pselect6(proc: &mut GuestProcess, host: &dyn Host, a: [u64; 6]
 
 // ---------------------------------------------------------------- 读写
 
+/// Return the access mode recorded for an fd. Runtime-created descriptors that
+/// predate open-flag bookkeeping default to O_RDWR for compatibility.
+fn fd_access_mode(proc: &GuestProcess, fd: i32) -> Option<u32> {
+    proc.fds.get(fd)?;
+    Some(
+        proc.fds
+            .get_flags(fd)
+            .map(|flags| (flags >> 8) & 0b11)
+            .unwrap_or(abi::O_RDWR as u32),
+    )
+}
+
+fn fd_allows_read(proc: &GuestProcess, fd: i32) -> bool {
+    matches!(
+        fd_access_mode(proc, fd),
+        Some(mode) if mode == abi::O_RDONLY as u32 || mode == abi::O_RDWR as u32
+    )
+}
+
+fn fd_allows_write(proc: &GuestProcess, fd: i32) -> bool {
+    matches!(
+        fd_access_mode(proc, fd),
+        Some(mode) if mode == abi::O_WRONLY as u32 || mode == abi::O_RDWR as u32
+    )
+}
+
 pub(super) fn sys_write(
     proc: &mut GuestProcess,
     host: &dyn Host,
@@ -340,6 +366,9 @@ pub(super) fn sys_write(
     len: u64,
 ) -> i64 {
     let fd = fd_raw as u32 as i32;
+    if !fd_allows_write(proc, fd) {
+        return -(abi::EBADF as i64);
+    }
     match proc.fds.get(fd) {
         None => -(abi::EBADF as i64),
         Some(GuestFd::Null) | Some(GuestFd::Zero) => len as i64,
@@ -384,6 +413,9 @@ pub(super) fn sys_read(
     len: u64,
 ) -> i64 {
     let fd = fd_raw as u32 as i32;
+    if !fd_allows_read(proc, fd) {
+        return -(abi::EBADF as i64);
+    }
     if len == 0 {
         return 0;
     }
@@ -441,6 +473,10 @@ pub(super) fn sys_readv(
     iov: u64,
     count: u64,
 ) -> i64 {
+    let fd = fd as u32 as i32;
+    if !fd_allows_read(proc, fd) {
+        return -(abi::EBADF as i64);
+    }
     if count > 1024 {
         return -(abi::EINVAL as i64);
     }
@@ -466,7 +502,7 @@ pub(super) fn sys_readv(
         total += size as usize;
     }
     let mut data = vec![0; total];
-    let received = match proc.fds.get(fd as i32) {
+    let received = match proc.fds.get(fd) {
         Some(GuestFd::Null) => Ok(0),
         Some(GuestFd::Zero) => Ok(total),
         Some(GuestFd::Host(file)) | Some(GuestFd::PipeRead(file)) => {
@@ -512,10 +548,13 @@ pub(super) fn sys_writev(
     iov: u64,
     count: u64,
 ) -> i64 {
+    let fd = fd_raw as u32 as i32;
+    if !fd_allows_write(proc, fd) {
+        return -(abi::EBADF as i64);
+    }
     if count > 1024 {
         return -(abi::EINVAL as i64);
     }
-    let fd = fd_raw as i32;
     match proc.fds.get(fd) {
         None
         | Some(GuestFd::Reserved)
@@ -957,10 +996,11 @@ pub(super) fn sys_pipe2(proc: &mut GuestProcess, host: &dyn Host, pipefd: u64, f
     };
     let rfd = proc.fds.alloc_fd(GuestFd::PipeRead(r));
     let wfd = proc.fds.alloc_fd(GuestFd::PipeWrite(w));
-    if flags & abi::O_CLOEXEC != 0 {
-        proc.fds.update_flags(rfd, |v| v | 1);
-        proc.fds.update_flags(wfd, |v| v | 1);
-    }
+    let cloexec = u32::from(flags & abi::O_CLOEXEC != 0);
+    proc.fds
+        .set_flags(rfd, cloexec | ((abi::O_RDONLY as u32) << 8));
+    proc.fds
+        .set_flags(wfd, cloexec | ((abi::O_WRONLY as u32) << 8));
     let mut out = [0u8; 8];
     out[0..4].copy_from_slice(&(rfd as u32).to_le_bytes());
     out[4..8].copy_from_slice(&(wfd as u32).to_le_bytes());
@@ -1114,6 +1154,9 @@ fn positioned(
     is_write: bool,
 ) -> i64 {
     let fd = fd_raw as u32 as i32;
+    if (is_write && !fd_allows_write(proc, fd)) || (!is_write && !fd_allows_read(proc, fd)) {
+        return -(abi::EBADF as i64);
+    }
     if !matches!(proc.fds.get(fd), Some(GuestFd::Host(_))) {
         return -(abi::ESPIPE as i64); // 非 Host fd（含目录/伪设备）不支持定位
     }
