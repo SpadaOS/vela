@@ -1,6 +1,6 @@
 # Vela 0.2.0 可验证的 Linux 命令行工作负载
 
-**状态：实现中，2027-01-01。** 用户已授权将计划和开发提交推送到 `codex/0.2.0`。规划基线为 `v0.1.4`，提交 `b2b3598`。当前实现已开始，以下状态记录代码与验证进度。尚未授权合并到主分支、创建 `v0.2.0` tag 或发布。
+**状态：0.2.0 发行候选完成，2027-01-02。** 规划基线为 `v0.1.4`，提交 `b2b3598`。用户已授权完成 PR #5 的 review 修复、合并、创建 `v0.2.0` tag，并由 release workflow 验收和发布 Windows x86_64 发行包。
 
 ## 当前实现状态
 
@@ -10,7 +10,7 @@
 | M1 时间与常用输出 | 完成 | `nanosleep`/`clock_nanosleep`、锁外等待、EINTR remainder 与 printf 回归通过。Windows CI run 53196384585 的源码和 ZIP 各通过 100 项，包含 sleep/printf auto/VEH 矩阵。证据见 [`docs/validation/0.2.0-m1.md`](../validation/0.2.0-m1.md)。 |
 | M2 映像生命周期 | 完成 | fork 恢复区间分离 guest 映射类别与 Windows backing；exec/munmap 按 backing 释放。CI run 53196384585 的源码和 ZIP 各通过 100 项，六次 fork/exec pipeline 无释放失败日志。证据见 [`docs/validation/0.2.0-m2.md`](../validation/0.2.0-m2.md)。 |
 | M3 BusyBox 工作流 | 完成 | `sched_getaffinity` 与 `/dev/null`、`/dev/zero` 路径映射已实现。111 项本地 acceptance 通过，GitHub CI run 53218821926 的源码与 ZIP 也各通过 111 项。ash sleep/pipe/gzip/tar 在 auto/VEH 下各三轮通过；硬/符号链接和 `df`/statfs 是明确限制。证据见 [`docs/validation/0.2.0-m3.md`](../validation/0.2.0-m3.md)。 |
-| M4 回归与发行包 | 完成（分支候选） | 版本/支持文档、accept 地址、`--env` 空值/删除、doctor soft-TLS 说明已复核并修正。提交 `3d1659f` 的 Windows CI run 53219837508 中，源码和解压 ZIP 各通过 111 项；见 [`docs/validation/0.2.0-m4.md`](../validation/0.2.0-m4.md)。当前只完成 `codex/0.2.0` 分支候选验证，未合并、打 tag 或发布。 |
+| M4 回归与发行包 | 完成 | 版本/支持文档、accept 地址、`--env` 空值/删除、doctor soft-TLS 说明已复核并修正。提交 `3d1659f` 的 Windows CI run 53219837508 中，源码和解压 ZIP 各通过 111 项；PR review 后补充 fd 访问模式校验与回归。证据见 [`docs/validation/0.2.0-m4.md`](../validation/0.2.0-m4.md) 与 PR #5。 |
 
 BusyBox `printf '%s' ok` 与 `printf '%s-%d' vela 4` 已在旧 guest 上复现相同 UD1/非法指令，崩溃点对应 BusyBox `coreutils/printf.c` 中对 NULL `have_width` 做指针减法。构建脚本已增加 NULL 守卫；GitHub CI run 53218821926 以固定 Zig 0.13.0 重建 BusyBox，并在源码构建与 ZIP 验收中验证 auto/VEH 两种格式均逐字节通过。
 
@@ -58,7 +58,7 @@ Windows x86_64 用户可以运行可信的静态或 musl 动态 Linux x86_64 命
 
 ### 文档状态差异
 
-README 与 SECURITY 已准确标出 `v0.1.4` 为当前发布版和 `0.2.x` 为开发中；CHANGELOG 顶部保留 0.2.0 Unreleased。M4 已把 syscall 矩阵改为描述 accept 地址/长度写回，把 CLI help 改为 `K=` 设空、`K` 删除，并将 doctor 的 soft-TLS 描述为显式选择。对应回归、本地质量门禁及源码/ZIP GitHub CI 均已通过。
+README 与 SECURITY 已更新到 `v0.2.0`，CHANGELOG 已记录发行日期。M4 已把 syscall 矩阵改为描述 accept 地址/长度写回，把 CLI help 改为 `K=` 设空、`K` 删除，并将 doctor 的 soft-TLS 描述为显式选择。对应回归、本地质量门禁及源码/ZIP GitHub CI 均已通过。
 
 ## 范围与不变量
 
@@ -163,7 +163,7 @@ M3 冻结决定是支持 `nproc` 的真实 CPU mask 查询，并把硬/符号链
 3. M2 按映射分配来源和释放路径逐项追踪，不以隐藏日志、清零计数器或扩大阈值结案。
 4. M0 结束时冻结 M3 的 applet 范围和对应 syscall 行为。发现路径安全、ABI 或宿主 API 前提不成立时，缩小正向承诺并记录理由。
 5. 完成 M3 后运行完整 0.1.4 与 0.2.0 回归，再收尾文档和源码外 ZIP。
-6. 计划和开发提交持续推送到 `codex/0.2.0`。实现合并与 release 资产核验后，仍须取得单独的发布授权才能创建 `v0.2.0` 标签或发布。
+6. 计划和开发提交持续推送到 `codex/0.2.0`。2027-01-02 用户授权在 review 与 PR CI 通过后合并，并创建 `v0.2.0` tag；release workflow 随 tag 运行质量门禁并发布带 SHA-256 的 ZIP。
 
 每个里程碑结束时，计划中的状态表应列出已完成项、未完成项、证据路径和被移出范围的项目。任何失败或环境跳过都要保留原始报告。
 

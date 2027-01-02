@@ -2,7 +2,7 @@
 
 本项目的所有显著变更记录于此（Keep a Changelog 格式）。
 
-## [0.2.0] - Unreleased
+## [0.2.0] - 2027-01-02
 
 - Opened the 0.2.0 development line around an end-to-end BusyBox command workload. See [PLAN-0.2.0](docs/plans/PLAN-0.2.0.md) for scope and release gates.
 - Made CLI integration fixtures independent and added a loader regression test for the benchmark's `getpid` and `exit_group` patch sites.
@@ -11,6 +11,7 @@
 - Reproduced BusyBox printf's UD1 trap as NULL-pointer subtraction in its width probe; patched the pinned source build and added byte-exact printf acceptance cases.
 - Distinguished guest mapping kind from host backing so fork-restored section views use `UnmapViewOfFile` during `execve` and `munmap`, with native Windows errors retained for diagnosis.
 - Added a read-only `sched_getaffinity` subset backed by host available parallelism, plus `/dev/null` and `/dev/zero` open paths.
+- Enforced descriptor access modes for scalar, vectored, and positioned IO, including virtual devices and pipe ends.
 - Added repeated BusyBox ash workflows combining `printf`, `sleep`, pipelines, gzip validation, and tar creation, with host-side content checks. Hard links, symbolic links, and `df`/statfs remain explicit unsupported cases.
 
 ## [0.1.4] - 2026-10-17

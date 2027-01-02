@@ -2,7 +2,7 @@
 
 在 Windows x86_64 用户态运行 Linux x86_64 PIE ELF。Vela 装载 ELF、改写 syscall 站点，并通过宿主接口翻译受支持的 Linux ABI。
 
-当前已发布版本为 **0.1.4**；本分支开发 **0.2.0**。实施和验收范围见 [0.2.0 计划](docs/plans/PLAN-0.2.0.md)。
+当前发布版本为 **0.2.0**。实施和验收范围见 [0.2.0 计划](docs/plans/PLAN-0.2.0.md)。
 
 Vela 直接在宿主进程和网络中运行 guest，**不是安全沙箱**。仅运行可信程序，安全边界见 [SECURITY.md](SECURITY.md)。
 
@@ -28,7 +28,7 @@ Windows x64 发布包包含单个 `vela.exe`、guest 示例和验收脚本。运
 
 先创建 root 中的 `/data`。无 `--root` 时保留 `/mnt/c` 到 `C:\` 的兼容映射；提供 root 时只访问 root，除非通过 `--map` 增加映射。root 是路径映射约定，不提供安全隔离。参数详见 `vela --help`。
 
-## 0.1.4 支持范围
+## 0.2.0 支持范围
 
 | 能力 | 支持范围 |
 | --- | --- |
@@ -40,6 +40,8 @@ Windows x64 发布包包含单个 `vela.exe`、guest 示例和验收脚本。运
 | epoll | level-triggered、每实例 1024 watches、dup/close/fd 复用身份、maxevents 轮转；拒绝 ET/ONESHOT/嵌套 |
 | 信号 | trap 安全点、每线程 mask/frame/altstack、tkill/tgkill、SIMD/flags 恢复、等待中 EINTR、有限 SA_RESTART、SIGCHLD |
 | CLI 验收 | BusyBox gzip 解压逐字节校验、tar 提取、wget 实际 HTTP/hash/错误响应、nc 双向 TCP/EOF |
+| 批处理工作流 | BusyBox ash 的 printf、sleep、管道、gzip、tar 组合验收；`sched_getaffinity`、`/dev/null`、`/dev/zero` |
+| 明确限制 | hard/symbolic link 与 `df`/statfs 不在支持范围；其他限制见 [NONGOALS](docs/NONGOALS.md) |
 
 任何 socket/socketpair/epoll fd 存在时，fork 返回 ENOSYS；多线程 fork 返回 EAGAIN。worker exec 或其他 guest 线程仍存活时 exec 返回 ENOSYS。信号不在任意 guest 指令位置抢占，SIGINFO/realtime/job control 等限制见 [NONGOALS](docs/NONGOALS.md) 和 [SYSCALLS](docs/SYSCALLS.md)。
 

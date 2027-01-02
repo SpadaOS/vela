@@ -2,11 +2,11 @@
 
 ## 支持的版本
 
-当前发布版本为 [v0.1.4](https://github.com/SpadaOS/vela/releases/tag/v0.1.4)（2026-10-17），可运行宿主为 Windows x86_64。
+当前发布版本为 [v0.2.0](https://github.com/SpadaOS/vela/releases/tag/v0.2.0)（2027-01-02），可运行宿主为 Windows x86_64。
 
 | 版本 | 支持状态 |
 | --- | --- |
-| 0.2.x | 开发中，尚未发布 |
+| 0.2.x | 支持（安全修复） |
 | 0.1.x | 支持（安全修复） |
 | < 0.1 | 仅关键缺陷回补 |
 
