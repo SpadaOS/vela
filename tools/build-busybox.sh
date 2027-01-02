@@ -86,6 +86,11 @@ sed -i 's|scripts/basic/fixdep|: fixdep-disabled|' scripts/Makefile.build script
 # 修复：jq == NULL 时无指针可重定位，跳过 relocation 块。
 sed -i 's/^\tif (offset) {/\tif (offset \&\& jq != NULL) {/' shell/ash.c
 grep -q 'if (offset && jq != NULL) {' shell/ash.c || { echo "FATAL: growjobtab NULL guard patch failed"; exit 1; }
+# printf's width/precision probe subtracts from a NULL pointer for formats
+# without '*'. Zig exploits that undefined behavior and emits UD1 on ordinary
+# formats such as %s. Keep the subtraction behind a non-NULL check.
+sed -i 's/^\tif (have_width - 1 == have_prec)/\tif (have_width \&\& have_width - 1 == have_prec)/' coreutils/printf.c
+grep -q 'if (have_width && have_width - 1 == have_prec)' coreutils/printf.c || { echo "FATAL: printf NULL guard patch failed"; exit 1; }
 # BusyBox deliberately stores an unaligned ushort on x86. Use the equivalent
 # byte copy so Zig's alignment sanitizer does not abort real gzip workloads.
 sed -i 's/ush \*dst16 = (void\*) dst;/\/\* byte copy permits an unaligned destination \*\//; s/\*dst16 = w; \/\* unaligned LSB 16-bit store \*\//memcpy(dst, \&w, sizeof(w));/' archival/gzip.c

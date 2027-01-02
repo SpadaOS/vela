@@ -207,7 +207,9 @@ fn print_usage() {
     eprintln!("options:");
     eprintln!("  --root <dir>       把宿主目录挂为客户根（guest / = <dir>）");
     eprintln!("  --map <g>=<host>   追加前缀映射（可多次；无 --root 时默认 /mnt/c -> C:\\，有 --root 时仅根映射+显式项）");
-    eprintln!("  --env K=V          传递/覆盖环境变量；K= 表示删除（默认继承宿主全部）");
+    eprintln!(
+        "  --env K=V          传递/覆盖环境变量；K= 设为空值，--env K 删除（默认继承宿主全部）"
+    );
     eprintln!("  --uid <n> --gid <n>  客户 uid/gid（默认 1000）");
     eprintln!("  --interp <host-path> 动态链接解释器（默认：fs 映射解析 PT_INTERP 路径，");
     eprintln!("                       回退到 guest ELF 同目录下的同名文件）");
@@ -600,16 +602,30 @@ fn release_pending_exec(st: &mut GuestState) {
     let pending = std::mem::take(&mut st.exec_pending_release);
     let mut failed = 0u64;
     for r in pending {
-        let result = match r.kind {
-            vela_runtime::mem::MemKind::FileView => unsafe { st.host.unmap_view(r.start as usize) },
-            vela_runtime::mem::MemKind::Reserve | vela_runtime::mem::MemKind::Island => unsafe {
+        let result = match r.backing {
+            vela_runtime::mem::MemBacking::FileView => unsafe {
+                st.host.unmap_view(r.start as usize)
+            },
+            vela_runtime::mem::MemBacking::ForkSectionView => {
+                st.host.unmap_section_view(r.start as usize)
+            }
+            vela_runtime::mem::MemBacking::Reserve => unsafe {
                 usize::try_from(r.len)
                     .map_err(|_| vela_sys::HostError::Invalid)
                     .and_then(|len| st.host.unmap(r.start as usize, len))
             },
         };
-        if result.is_err() {
+        if let Err(error) = result {
             failed = failed.saturating_add(r.len);
+            if logx::enabled() {
+                eprintln!(
+                    "[vela] execve release failed: kind={:?} backing={:?} start={:#x} len={} KiB host={error:?}",
+                    r.kind,
+                    r.backing,
+                    r.start,
+                    r.len / 1024
+                );
+            }
         }
     }
     if failed != 0 {
@@ -672,7 +688,7 @@ fn cmd_doctor() -> i32 {
         let host = WindowsHost::new();
         println!("  thread backend: Windows native threads (CLONE_THREAD baseline)");
         println!("  futex backend : registered interruptible waiters (Host WaitOnAddress also available)");
-        println!("  TLS mode      : hardware FS when available; per-thread soft-TLS fallback");
+        println!("  TLS mode      : hardware FS when available; explicit --soft-tls emulates guest FS access");
         println!("  observations  : this doctor process only; guest runtime counts require run -v");
         let (islands, veh) = host.island_veh_counts();
         println!(
@@ -739,9 +755,16 @@ fn cmd_doctor() -> i32 {
     0
 }
 
-/// 组装客户环境块：默认继承宿主全部环境变量，再应用 --env（K=V 覆盖/追加，K= 删除）。
+/// 组装客户环境块：默认继承宿主全部环境变量，再应用 --env（K=V 覆盖/追加，K= 设空，K 删除）。
 fn build_envp(envs: &[String]) -> Vec<String> {
-    let mut list: Vec<(String, String)> = std::env::vars().collect();
+    build_envp_from(std::env::vars(), envs)
+}
+
+fn build_envp_from(
+    base: impl IntoIterator<Item = (String, String)>,
+    envs: &[String],
+) -> Vec<String> {
+    let mut list: Vec<(String, String)> = base.into_iter().collect();
     for e in envs {
         match e.split_once('=') {
             Some((k, v)) => {
@@ -758,6 +781,28 @@ fn build_envp(envs: &[String]) -> Vec<String> {
         }
     }
     list.into_iter().map(|(k, v)| format!("{k}={v}")).collect()
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::build_envp_from;
+
+    #[test]
+    fn env_option_distinguishes_empty_values_from_deletion() {
+        let base = vec![
+            ("KEEP".to_string(), "old".to_string()),
+            ("REMOVE".to_string(), "value".to_string()),
+        ];
+        let options = vec![
+            "KEEP=new".to_string(),
+            "EMPTY=".to_string(),
+            "REMOVE".to_string(),
+        ];
+
+        let mut result = build_envp_from(base, &options);
+        result.sort();
+        assert_eq!(result, vec!["EMPTY=", "KEEP=new"]);
+    }
 }
 
 /// 岛页跳板构建（PLAN-0.1.0 T2.1/T2.6）：--trap=veh 时跳过（保持 0.0.6

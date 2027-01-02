@@ -335,6 +335,8 @@ pub enum HostError {
     TimedOut,
     Unimplemented,
     Other(i32),
+    /// Native platform error preserved for resource-lifecycle diagnostics.
+    NativeCode(u32),
 }
 
 impl std::fmt::Display for HostError {
@@ -348,6 +350,7 @@ impl std::fmt::Display for HostError {
             HostError::TimedOut => write!(f, "timed out"),
             HostError::Unimplemented => write!(f, "unimplemented on this host"),
             HostError::Other(e) => write!(f, "host error {e}"),
+            HostError::NativeCode(e) => write!(f, "native host error {e}"),
         }
     }
 }
@@ -538,6 +541,11 @@ pub trait HostProc: Send + Sync + 'static {
     /// Number of live guest threads in this process. The default host is
     /// single threaded; Windows updates this atomically for clone/exit.
     fn active_guest_threads(&self) -> u32 {
+        1
+    }
+
+    /// Number of logical CPUs Vela should expose to the current guest.
+    fn available_cpus(&self) -> u32 {
         1
     }
 

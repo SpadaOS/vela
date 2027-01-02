@@ -1,4 +1,4 @@
-# Host 契约（0.1.4）
+# Host 契约（0.2.0 开发中）
 
 `vela-sys::Host` 是 runtime 与宿主之间的边界，由 HostMem、HostFileOps、HostTime、HostTls、HostTrap 和 HostProc 组成。Windows x86_64 是唯一可运行宿主；LinuxDev 用于逻辑测试，SpadaOS 保持 Unimplemented。runtime、loader、fs 不访问 Windows API。
 
@@ -14,14 +14,16 @@ HostSocket 创建时立即拥有原生 socket，始终使用 OS 非阻塞模式�
 
 | 组 | 责任 |
 | --- | --- |
-| HostMem | map/protect/unmap、私有文件视图、decommit；Windows reserve 仅整块释放 |
+| HostMem | map/protect/unmap、私有文件视图、decommit；Windows reserve 仅整块释放；fork 恢复的 section view 由 `UnmapViewOfFile` 释放 |
 | HostFileOps | 文件/目录/stdio/pipe、终端探测、poll、socket 及 options |
 | HostTime | 单调/实时时钟、随机字节 |
-| HostTls/HostProc | guest tid、原生线程、clear-tid、futex、进程句柄和子进程生命周期 |
+| HostTls/HostProc | guest tid、原生线程、clear-tid、futex、进程句柄、子进程生命周期及可暴露的逻辑 CPU 数 |
 | HostTrap | 进入 guest、安装 trap、代码范围、TLS 模拟、FP 保存恢复、fork 上下文 |
 
 ## Windows 后端
 
+- `HostProc::available_cpus` 取宿主进程可用并行度；guest `sched_getaffinity` 将其映射为从 CPU 0 开始的连续 Linux affinity mask。
+- `MemRange` 分开记录 guest 可见的映射类别与宿主 backing。fork 子进程把快照恢复成 section view，exec/munmap 回收时按 backing 选择 `VirtualFree`、文件视图释放或 `UnmapViewOfFile`。Windows 回收失败可保留原生错误码供 exec 诊断。
 - socket2 封装 Winsock socket，WSAPoll 使用显式 Linux/Winsock 位转换；连接失败补充 SO_ERROR 查询，WSA 错误转换为 Linux errno。
 - socketpair 是 64 KiB 有界队列，两端分别维护 read/write shutdown；最后一个 Arc 引用关闭资源。dup 共享 open-file-description flags，CLOEXEC 独立。
 - epoll 是 runtime 的 level-triggered watch 表，记录注册 fd 和稳定资源身份，最后别名关闭后清理 watch，轮转 maxevents。

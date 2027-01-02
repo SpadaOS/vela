@@ -445,3 +445,48 @@ fn build_tls() -> Vec<u8> {
 
     frame(c, d)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::build_bench;
+
+    #[cfg(windows)]
+    fn loaded_sites(elf: &[u8]) -> Vec<u64> {
+        use vela_sys::{windows::WindowsHost, HostMem};
+        let host = WindowsHost::new();
+        let image = vela_loader::load(elf, &host, 0).expect("load generated benchmark");
+        let sites = image
+            .syscall_sites
+            .iter()
+            .map(|site| site - image.bias)
+            .collect();
+        // SAFETY: load allocated this complete span through this host.
+        unsafe { host.unmap(image.span.start as usize, image.span.len as usize) }
+            .expect("release benchmark image");
+        sites
+    }
+
+    #[cfg(target_os = "linux")]
+    fn loaded_sites(elf: &[u8]) -> Vec<u64> {
+        use vela_sys::{linux_dev::LinuxDevHost, HostMem};
+        let host = LinuxDevHost::new();
+        let image = vela_loader::load(elf, &host, 0).expect("load generated benchmark");
+        let sites = image
+            .syscall_sites
+            .iter()
+            .map(|site| site - image.bias)
+            .collect();
+        // SAFETY: load allocated this complete span through this host.
+        unsafe { host.unmap(image.span.start as usize, image.span.len as usize) }
+            .expect("release benchmark image");
+        sites
+    }
+
+    #[test]
+    #[cfg(any(windows, target_os = "linux"))]
+    fn benchmark_getpid_and_exit_sites_are_registered_by_loader() {
+        let elf = build_bench();
+        let sites = loaded_sites(&elf);
+        assert_eq!(sites, [0xBC, 0xD1], "getpid and exit_group sites");
+    }
+}

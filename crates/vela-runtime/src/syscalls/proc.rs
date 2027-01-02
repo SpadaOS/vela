@@ -36,6 +36,40 @@ pub(super) fn sys_set_tid_address(proc: &mut GuestProcess, host: &dyn Host, addr
     host.current_tid() as i64
 }
 
+/// `sched_getaffinity(2)` for the current Vela guest process. CPU ids are
+/// densely renumbered from zero because the host may use sparse processor ids.
+pub(super) fn sys_sched_getaffinity(
+    proc: &GuestProcess,
+    host: &dyn Host,
+    pid_raw: u64,
+    cpusetsize: u64,
+    mask_addr: u64,
+) -> i64 {
+    let pid = pid_raw as u32;
+    if pid != 0 && pid != proc.pid {
+        return -(abi::ESRCH as i64);
+    }
+
+    let cpu_count = host.available_cpus().max(1);
+    let word_count = u64::from(cpu_count).div_ceil(u64::BITS as u64).max(1);
+    let mask_len = word_count * std::mem::size_of::<u64>() as u64;
+    if cpusetsize < mask_len {
+        return -(abi::EINVAL as i64);
+    }
+    let Ok(mask_len_usize) = usize::try_from(mask_len) else {
+        return -(abi::EINVAL as i64);
+    };
+
+    let mut mask = vec![0u8; mask_len_usize];
+    for cpu in 0..cpu_count {
+        mask[(cpu / 8) as usize] |= 1 << (cpu % 8);
+    }
+    match write_guest(proc, mask_addr, &mask) {
+        Ok(()) => mask_len as i64,
+        Err(errno) => -(errno as i64),
+    }
+}
+
 /// `futex(2)` baseline: private WAIT/WAKE.  The host wait is called only
 /// after all guest pointer and timespec validation has completed, so a host
 /// implementation may block without holding a guest process lock.

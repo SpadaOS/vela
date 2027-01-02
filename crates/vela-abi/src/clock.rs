@@ -3,10 +3,15 @@
 /// clock_gettime 基准。
 pub const CLOCK_REALTIME: u64 = 0;
 pub const CLOCK_MONOTONIC: u64 = 1;
+pub const CLOCK_PROCESS_CPUTIME_ID: u64 = 2;
+pub const CLOCK_THREAD_CPUTIME_ID: u64 = 3;
 
 /// clock_gettime 扩展（映射 monotonic）。
 pub const CLOCK_MONOTONIC_RAW: u64 = 4;
 pub const CLOCK_BOOTTIME: u64 = 7;
+
+/// clock_nanosleep flags.
+pub const TIMER_ABSTIME: u64 = 1;
 
 /// prlimit64 的 RLIM_INFINITY。
 pub const RLIM_INFINITY: u64 = u64::MAX;

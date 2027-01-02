@@ -56,8 +56,10 @@ pub struct InterpImage {
 pub struct MemRange {
     pub start: u64,
     pub len: u64,
-    /// 登记项类型：决定 munmap 用哪种宿主释放原语（两者在 Windows 上不可互换）。
+    /// 客户看到的映射类别，用于 MAP_FIXED、mprotect 和 fork 语义。
     pub kind: MemKind,
+    /// 实际宿主映射来源，决定调用哪种释放原语。
+    pub backing: MemBacking,
 }
 
 /// 映射类型（PLAN-0.0.4 T1.3）。
@@ -71,12 +73,23 @@ pub enum MemKind {
     Island,
 }
 
+/// Host-side owner of a registered range. Fork restoration always creates a
+/// section view even when the guest-visible mapping remains an anonymous
+/// reserve or island.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MemBacking {
+    Reserve,
+    FileView,
+    ForkSectionView,
+}
+
 impl MemRange {
     pub fn reserve(start: u64, len: u64) -> MemRange {
         MemRange {
             start,
             len,
             kind: MemKind::Reserve,
+            backing: MemBacking::Reserve,
         }
     }
     pub fn view(start: u64, len: u64) -> MemRange {
@@ -84,6 +97,7 @@ impl MemRange {
             start,
             len,
             kind: MemKind::FileView,
+            backing: MemBacking::FileView,
         }
     }
     pub fn island(start: u64, len: u64) -> MemRange {
@@ -91,6 +105,18 @@ impl MemRange {
             start,
             len,
             kind: MemKind::Island,
+            backing: MemBacking::Reserve,
+        }
+    }
+
+    /// Register an address restored with MapViewOfFileEx while preserving its
+    /// guest-visible kind from the parent process.
+    pub fn fork_view(start: u64, len: u64, kind: MemKind) -> MemRange {
+        MemRange {
+            start,
+            len,
+            kind,
+            backing: MemBacking::ForkSectionView,
         }
     }
 }
@@ -239,5 +265,12 @@ mod tests {
             m.containing(0x6000, 0x1000).map(|r| r.kind),
             Some(MemKind::FileView)
         );
+    }
+
+    #[test]
+    fn fork_view_keeps_guest_kind_and_records_host_backing() {
+        let range = MemRange::fork_view(0x9000, 0x1000, MemKind::Reserve);
+        assert_eq!(range.kind, MemKind::Reserve);
+        assert_eq!(range.backing, MemBacking::ForkSectionView);
     }
 }

@@ -12,7 +12,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 GUESTS = ('hello hello-musl hello-dyn ld-musl-x86_64.so.1 torture tls bench file-io '
           'fs-exec fork-test pipe-a pipe-b busybox pthread-test signal-test socket-test '
-          'network-concurrency-test epoll-test signal-wait-test socket-edge-test '
+          'network-concurrency-test epoll-test signal-wait-test sleep-test socket-edge-test '
           'signal-lifecycle-test island-test').split()
 
 def main():

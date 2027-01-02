@@ -2,7 +2,19 @@
 
 本项目的所有显著变更记录于此（Keep a Changelog 格式）。
 
-## [0.1.4] - Unreleased
+## [0.2.0] - 2027-01-02
+
+- Opened the 0.2.0 development line around an end-to-end BusyBox command workload. See [PLAN-0.2.0](docs/plans/PLAN-0.2.0.md) for scope and release gates.
+- Made CLI integration fixtures independent and added a loader regression test for the benchmark's `getpid` and `exit_group` patch sites.
+- Skipped ELF and program-header metadata during executable syscall-site scanning so embedded headers cannot desynchronize instruction walking.
+- Added initial relative and absolute sleep syscall handling, a guest regression test for validation and EINTR remainder, and real-duration BusyBox sleep checks.
+- Reproduced BusyBox printf's UD1 trap as NULL-pointer subtraction in its width probe; patched the pinned source build and added byte-exact printf acceptance cases.
+- Distinguished guest mapping kind from host backing so fork-restored section views use `UnmapViewOfFile` during `execve` and `munmap`, with native Windows errors retained for diagnosis.
+- Added a read-only `sched_getaffinity` subset backed by host available parallelism, plus `/dev/null` and `/dev/zero` open paths.
+- Enforced descriptor access modes for scalar, vectored, and positioned IO, including virtual devices and pipe ends.
+- Added repeated BusyBox ash workflows combining `printf`, `sleep`, pipelines, gzip validation, and tar creation, with host-side content checks. Hard links, symbolic links, and `df`/statfs remain explicit unsupported cases.
+
+## [0.1.4] - 2026-10-17
 
 - Replaced weak exit-code smoke checks with bounded, byte-checked gzip/tar, real loopback wget/nc, and extracted-package acceptance with binary hashes.
 - Serialized shared trap state, registered per-thread signal/TLS context, owned guest IO buffers and permission checks; network/pipe/futex/poll/epoll/wait4 retry outside the shared guard.
@@ -10,7 +22,7 @@
 - Stabilized epoll watches across dup/close/fd reuse and added rotating fairness and concurrent pipe registration checks.
 - Added directed thread signals, alternate-stack/FP/flags restoration, temporary-mask waits, selected SA_RESTART, SIGCHLD safe-point observation and fork/exec signal state rules.
 - Replaced global island scratch with per-thread storage, restored FP/flags across island fork, and corrected clone continuation into relocated cells.
-- Unified branch/PR/main/manual/release quality gates, pinned Zig 0.13.0 guest builds, package validation, doctor asset lookup, and documented unsupported semantics. No 0.1.4 tag or public release has been created.
+- Unified branch/PR/main/manual/release quality gates, pinned Zig 0.13.0 guest builds, package validation, doctor asset lookup, and documented unsupported semantics.
 
 ## [0.1.3] - 2026-10-11
 

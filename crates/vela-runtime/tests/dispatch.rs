@@ -4,7 +4,7 @@
 use std::sync::Mutex;
 
 use vela_abi as abi;
-use vela_runtime::mem::{LoadedImage, MemRange, Segment};
+use vela_runtime::mem::{LoadedImage, MemKind, MemRange, Segment};
 use vela_runtime::{dispatch, GuestFd, GuestProcess};
 use vela_sys::{
     Host, HostDir, HostDirEntry, HostError, HostFile, HostFileKind, HostFileOps, HostMem, HostOpen,
@@ -19,6 +19,8 @@ struct MockHost {
     allocs: Mutex<std::collections::HashMap<usize, std::alloc::Layout>>,
     /// map_file 分配的"视图"基址集合（跨 kind 释放原语校验用）。
     views: Mutex<std::collections::HashSet<usize>>,
+    /// fork section 映射基址，必须走 UnmapViewOfFile 对应接口。
+    section_views: Mutex<std::collections::HashSet<usize>>,
 }
 
 impl MockHost {
@@ -28,6 +30,7 @@ impl MockHost {
             poll_timeouts: Mutex::new(Vec::new()),
             allocs: Mutex::new(std::collections::HashMap::new()),
             views: Mutex::new(std::collections::HashSet::new()),
+            section_views: Mutex::new(std::collections::HashSet::new()),
         }
     }
 
@@ -62,6 +65,10 @@ impl HostMem for MockHost {
         assert!(
             !self.views.lock().unwrap().contains(&addr),
             "reserve unmap used on a file view {addr:#x}"
+        );
+        assert!(
+            !self.section_views.lock().unwrap().contains(&addr),
+            "reserve unmap used on a fork section view {addr:#x}"
         );
         if let Some(l) = self.allocs.lock().unwrap().remove(&addr) {
             // SAFETY: addr 由本实现 alloc，配对 dealloc
@@ -259,7 +266,23 @@ impl HostTls for MockHost {}
 
 // trap/proc：mock 宿主不需要客户执行，默认桩即可
 impl vela_sys::HostTrap for MockHost {}
-impl vela_sys::HostProc for MockHost {}
+impl vela_sys::HostProc for MockHost {
+    fn available_cpus(&self) -> u32 {
+        4
+    }
+
+    fn unmap_section_view(&self, addr: usize) -> Result<(), HostError> {
+        assert!(
+            self.section_views.lock().unwrap().remove(&addr),
+            "unmap_section_view on a non-section address {addr:#x}"
+        );
+        if let Some(layout) = self.allocs.lock().unwrap().remove(&addr) {
+            // SAFETY: 测试用 section view 由本 MockHost 的 map 分配。
+            unsafe { std::alloc::dealloc(addr as *mut u8, layout) };
+        }
+        Ok(())
+    }
+}
 
 impl Host for MockHost {
     fn thread_exit(&self, code: i32) -> ! {
@@ -532,6 +555,216 @@ fn mmap_file_view_registers_and_unmaps_via_view_primitive() {
     assert_eq!(u, 0);
     assert!(host.views.lock().unwrap().is_empty());
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn munmap_fork_section_view_uses_section_unmap_primitive() {
+    let (host, mut proc, _addr) = setup(4096);
+    // 用 MockHost 分配可释放区间，再将其标记为 fork 子进程恢复的 section view。
+    // SAFETY: 返回的测试映射由 MockHost 持有并在 munmap 中配对释放。
+    let mapped = unsafe { host.map(0, 4096, HostProt::READ | HostProt::WRITE, true) }.unwrap();
+    host.section_views.lock().unwrap().insert(mapped);
+    proc.mem
+        .add(MemRange::fork_view(mapped as u64, 4096, MemKind::Reserve));
+
+    let result = dispatch(
+        &mut proc,
+        &host,
+        abi::SYS_MUNMAP,
+        [mapped as u64, 4096, 0, 0, 0, 0],
+    );
+
+    assert_eq!(result, 0);
+    assert!(host.section_views.lock().unwrap().is_empty());
+    assert!(!proc.mem.contains(mapped as u64, 1));
+}
+
+#[test]
+fn sched_getaffinity_reports_host_cpu_mask_and_validates_arguments() {
+    let (host, mut proc, addr) = setup(4096);
+    let mask_addr = (addr + 0x100) as u64;
+    let result = dispatch(
+        &mut proc,
+        &host,
+        abi::SYS_SCHED_GETAFFINITY,
+        [0, 128, mask_addr, 0, 0, 0],
+    );
+    assert_eq!(result, 8);
+    // SAFETY: the syscall wrote the 8-byte affinity mask into this mapped page.
+    let mask = unsafe { std::slice::from_raw_parts(mask_addr as *const u8, 8) };
+    assert_eq!(mask, &[0x0f, 0, 0, 0, 0, 0, 0, 0]);
+
+    assert_eq!(
+        dispatch(
+            &mut proc,
+            &host,
+            abi::SYS_SCHED_GETAFFINITY,
+            [0, 7, mask_addr, 0, 0, 0],
+        ),
+        -(abi::EINVAL as i64)
+    );
+    let other_pid = proc.pid as u64 + 1;
+    assert_eq!(
+        dispatch(
+            &mut proc,
+            &host,
+            abi::SYS_SCHED_GETAFFINITY,
+            [other_pid, 128, mask_addr, 0, 0, 0],
+        ),
+        -(abi::ESRCH as i64)
+    );
+    assert_eq!(
+        dispatch(
+            &mut proc,
+            &host,
+            abi::SYS_SCHED_GETAFFINITY,
+            [0, 128, u64::MAX, 0, 0, 0],
+        ),
+        -(abi::EFAULT as i64)
+    );
+}
+
+#[test]
+fn open_virtual_null_and_zero_devices() {
+    let (host, mut proc, addr) = setup(4096);
+    let path_addr = (addr + 0x100) as u64;
+    let io_addr = (addr + 0x200) as u64;
+    let iov_addr = (addr + 0x300) as u64;
+
+    let null_path = c"/dev/null";
+    let zero_path = c"/dev/zero";
+    // SAFETY: both NUL-terminated path strings are written inside the setup mapping.
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            null_path.to_bytes_with_nul().as_ptr(),
+            path_addr as *mut u8,
+            null_path.to_bytes_with_nul().len(),
+        );
+        std::ptr::copy_nonoverlapping(
+            zero_path.to_bytes_with_nul().as_ptr(),
+            (path_addr + 16) as *mut u8,
+            zero_path.to_bytes_with_nul().len(),
+        );
+        std::ptr::write_bytes(io_addr as *mut u8, 0xA5, 8);
+        std::ptr::copy_nonoverlapping(io_addr.to_le_bytes().as_ptr(), iov_addr as *mut u8, 8);
+        std::ptr::copy_nonoverlapping(8u64.to_le_bytes().as_ptr(), (iov_addr + 8) as *mut u8, 8);
+    }
+
+    let null_fd = dispatch(
+        &mut proc,
+        &host,
+        abi::SYS_OPEN,
+        [path_addr, abi::O_RDWR, 0, 0, 0, 0],
+    );
+    assert!(null_fd >= 0);
+    assert_eq!(
+        dispatch(
+            &mut proc,
+            &host,
+            abi::SYS_WRITE,
+            [null_fd as u64, io_addr, 8, 0, 0, 0],
+        ),
+        8
+    );
+    assert_eq!(
+        dispatch(
+            &mut proc,
+            &host,
+            abi::SYS_READ,
+            [null_fd as u64, io_addr, 8, 0, 0, 0],
+        ),
+        0
+    );
+
+    let zero_fd = dispatch(
+        &mut proc,
+        &host,
+        abi::SYS_OPEN,
+        [path_addr + 16, abi::O_RDONLY, 0, 0, 0, 0],
+    );
+    assert!(zero_fd >= 0);
+    assert_eq!(
+        dispatch(
+            &mut proc,
+            &host,
+            abi::SYS_READ,
+            [zero_fd as u64, io_addr, 8, 0, 0, 0],
+        ),
+        8
+    );
+    // SAFETY: the successful read wrote these eight mapped bytes.
+    let bytes = unsafe { std::slice::from_raw_parts(io_addr as *const u8, 8) };
+    assert_eq!(bytes, &[0; 8]);
+
+    let null_read_only = dispatch(
+        &mut proc,
+        &host,
+        abi::SYS_OPEN,
+        [path_addr, abi::O_RDONLY, 0, 0, 0, 0],
+    );
+    assert!(null_read_only >= 0);
+    assert_eq!(
+        dispatch(
+            &mut proc,
+            &host,
+            abi::SYS_WRITE,
+            [null_read_only as u64, io_addr, 8, 0, 0, 0],
+        ),
+        -(abi::EBADF as i64)
+    );
+    assert_eq!(
+        dispatch(
+            &mut proc,
+            &host,
+            abi::SYS_WRITEV,
+            [null_read_only as u64, iov_addr, 1, 0, 0, 0],
+        ),
+        -(abi::EBADF as i64)
+    );
+    assert_eq!(
+        dispatch(
+            &mut proc,
+            &host,
+            abi::SYS_PWRITE64,
+            [null_read_only as u64, io_addr, 8, 0, 0, 0],
+        ),
+        -(abi::EBADF as i64)
+    );
+
+    let zero_write_only = dispatch(
+        &mut proc,
+        &host,
+        abi::SYS_OPEN,
+        [path_addr + 16, abi::O_WRONLY, 0, 0, 0, 0],
+    );
+    assert!(zero_write_only >= 0);
+    assert_eq!(
+        dispatch(
+            &mut proc,
+            &host,
+            abi::SYS_READ,
+            [zero_write_only as u64, io_addr, 8, 0, 0, 0],
+        ),
+        -(abi::EBADF as i64)
+    );
+    assert_eq!(
+        dispatch(
+            &mut proc,
+            &host,
+            abi::SYS_READV,
+            [zero_write_only as u64, iov_addr, 1, 0, 0, 0],
+        ),
+        -(abi::EBADF as i64)
+    );
+    assert_eq!(
+        dispatch(
+            &mut proc,
+            &host,
+            abi::SYS_PREAD64,
+            [zero_write_only as u64, io_addr, 8, 0, 0, 0],
+        ),
+        -(abi::EBADF as i64)
+    );
 }
 
 #[test]

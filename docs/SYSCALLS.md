@@ -1,4 +1,4 @@
-# Vela syscall compatibility matrix (0.1.4 development)
+# Vela syscall compatibility matrix (0.2.0 development)
 
 > 状态约定（效仿 Gramine 的诚实标注）：
 > - ✅ 完整翻译
@@ -14,7 +14,7 @@
 |---|---|---|---|
 | 0 | read | ✅ | 管道读端：空且写端开 → EAGAIN（无阻塞调度）、写端关 → EOF |
 | 1 | write | ✅ | 管道写端：读端全关 → EPIPE |
-| 2 | open | 🟨 | 绝对路径经映射表翻译；相对路径基于 cwd |
+| 2 | open | 🟨 | 绝对路径经映射表翻译；相对路径基于 cwd；`/dev/null` 与 `/dev/zero` 提供虚拟字符设备语义 |
 | 3 | close | ✅ | |
 | 4 | stat | ✅ | ino 为路径哈希（同进程稳定，stat/getdents 一致） |
 | 5 | fstat | ✅ | 目录 fd / FIFO（S_IFIFO）支持 |
@@ -23,7 +23,7 @@
 | 8 | lseek | ✅ | 目录 fd 返回 ESPIPE |
 | 9 | mmap | 🟨 | MAP_PRIVATE 匿名 + **文件映射**（fd 背书，COW 语义）；MAP_FIXED 落在已登记 Reserve 内就地覆盖（musl donate 模式）；MAP_SHARED = ENOSYS。文件视图条件：offset/hint 64K 对齐，否则退化为匿名映射 + 读入（EOF 后零填充）。⚠ 旧 Reserve 块内的"就地覆盖"保留原页内容（Linux 为匿名零页）——musl 仅对未写入的 brk 尾页这样做 |
 | 10 | mprotect | ✅ | 文件视图区间剥离 WRITE（VirtualProtect RW 会关闭 COW 穿透宿主文件） |
-| 11 | munmap | 🟨 | 仅释放完全覆盖的整块（Windows 限制）；FileView 走 UnmapViewOfFile |
+| 11 | munmap | 🟨 | 仅释放完全覆盖的整块（Windows 限制）；按宿主 backing 选择 VirtualFree、文件视图释放或 fork section view 的 UnmapViewOfFile |
 | 12 | brk | ✅ | 预映射堆块内移动 |
 | 13/14/15 | rt_sigaction/rt_sigprocmask/rt_sigreturn | 🟨 | 每线程 mask/frame，安全点投递，恢复寄存器/flags/FP；ONSTACK/NODEFER/RESETHAND/有限 RESTART；拒绝 SIGINFO |
 | 17 | pread64 | ✅ | seek→io→seek-back（单线程契约） |
@@ -35,15 +35,16 @@
 | 28 | madvise | ⭕ | no-op |
 | 32 | dup | ✅ | 管道端复制共享缓冲 |
 | 33 | dup2 | ✅ | |
+| 35 | nanosleep | 🟨 | 相对 deadline；等待时释放共享状态锁；EINTR 返回剩余时间 |
 | 41 | socket | 🟨 | Windows IPv4/IPv6 TCP/UDP；支持 NONBLOCK/CLOEXEC 标志；非 Windows Host 未实现 |
 | 42/49/50 | connect/bind/listen | 🟨 | 真实原生 socket、保留显式 bind；EINPROGRESS/EALREADY/EISCONN、readiness/SO_ERROR 和错误清除 |
-| 43/288 | accept/accept4 | 🟨 | TCP 接入及 NONBLOCK/CLOEXEC 标志；当前入口不写回 peer sockaddr |
+| 43/288 | accept/accept4 | 🟨 | TCP 接入及 NONBLOCK/CLOEXEC 标志；写回 peer sockaddr 和实际 addrlen，支持 NULL 地址及容量截断 |
 | 44/45 | sendto/recvfrom | 🟨 | TCP/UDP 数据收发；按 Linux sockaddr 转换地址 |
 | 46/47 | sendmsg/recvmsg | 🟨 | 普通 iovec 数据；不支持 SCM_RIGHTS 等 ancillary data |
 | 48/51/52 | shutdown/getsockname/getpeername | 🟨 | Windows socket contract 子集 |
 | 53 | socketpair | 🟨 | AF_UNIX/SOCK_STREAM 的本地双向后端；不是完整 Unix-domain socket 实现 |
 | 54/55 | setsockopt/getsockopt | 🟨 | REUSEADDR、TCP_NODELAY、SO_ERROR、Linux timeval RCVTIMEO/SNDTIMEO；未知选项报错 |
-| 59 | execve | 🟨 | **进程内重载**（CLI 层编排）：新映像装载成功后释放旧 Reserve/FileView/Island，重建堆/栈/auxv；CLOEXEC fd 关闭，其余 fd 跨重载保留。释放失败才计入有上限的诊断债务。失败路径返回 -errno，原映像继续 |
+| 59 | execve | 🟨 | **进程内重载**（CLI 层编排）：新映像装载成功后按宿主 backing 释放旧 Reserve/FileView/Island 与 fork section view，重建堆/栈/auxv；CLOEXEC fd 关闭，其余 fd 跨重载保留。释放失败记录映射类别、backing 和原生宿主错误，并计入有上限的诊断债务。失败路径返回 -errno，原映像继续 |
 | 61 | wait4 | ✅ | **真实等待**（0.0.6）：WaitForSingleObject 阻塞 / WNOHANG 轮询；status 按 Linux 编码（退出码 <128 = WIFEXITED，≥128 = WIFSIGNALED）；孤儿无 init 收养 → -ECHILD；rusage 填零 |
 | 74 | fsync | ✅ | stdio/伪设备 no-op |
 | 75 | fdatasync | ✅ | |
@@ -75,8 +76,10 @@
 | 217 | getdents64 | ✅ | 快照式目录遍历（打开后不感知变化）；`..` 逃逸防护 |
 | 186 | gettid | ✅ | 当前 guest 线程 tid；`getpid` 仍返回进程 pid |
 | 202 | futex | ✅ | `FUTEX_WAIT`/`FUTEX_WAKE`、private flag；超时返回 `ETIMEDOUT` |
+| 204 | sched_getaffinity | 🟨 | 只查询当前 guest 进程；按 Windows 进程可用并行度生成从 CPU 0 开始的连续 mask；其他 pid 返回 ESRCH；sched_setaffinity 未实现 |
 | 218 | set_tid_address | ✅ | 每线程 clear-tid 地址；线程退出时清零并唤醒 joiner |
 | 228 | clock_gettime | ✅ | REALTIME / MONOTONIC |
+| 230 | clock_nanosleep | 🟨 | REALTIME / MONOTONIC；相对等待和 TIMER_ABSTIME；BOOTTIME/PROCESS_CPUTIME 报 EOPNOTSUPP，其他 clock/flags 报 EINVAL |
 | 231 | exit_group | ✅ | |
 | 257 | openat | 🟨 | dirfd 支持目录 fd 相对路径（`..` 拒绝）；O_EXCL/O_TRUNC/O_APPEND/O_CLOEXEC |
 | 262 | newfstatat | 🟨 | AT_EMPTY_PATH；dirfd 相对路径同 openat |

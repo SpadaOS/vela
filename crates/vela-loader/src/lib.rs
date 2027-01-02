@@ -490,6 +490,11 @@ pub fn patch_syscalls(code: &mut [u8], base: u64, sites: &mut Vec<u64>) -> usize
 /// 5. 按段收敛保护位（W^X，不长期 RWX）
 pub fn load(bytes: &[u8], host: &dyn Host, hint: u64) -> Result<LoadedImage, LoadError> {
     let info = parse(bytes)?;
+    let phdr_end = info
+        .phoff
+        .checked_add(info.phnum as u64 * info.phentsize as u64)
+        .ok_or(LoadError::Truncated)?
+        .max(64);
     let lo = info
         .loads
         .iter()
@@ -539,10 +544,15 @@ pub fn load(bytes: &[u8], host: &dyn Host, hint: u64) -> Result<LoadedImage, Loa
         }
         if s.flags & PF_X != 0 {
             prot_bits |= 4;
-            // patch 仅覆盖文件内容范围；bss 零页无指令
+            // ELF header 与 program header table 是数据，不可作为指令解码。
+            // 若它们和可执行 PT_LOAD 重叠，从元数据之后才开始线性走查。
+            let skip = phdr_end.saturating_sub(s.offset).min(s.filesz) as usize;
+            let code_len = s.filesz as usize - skip;
+            // patch 仅覆盖元数据之后的文件内容范围；bss 零页无指令。
             // SAFETY: dst..dst+filesz 是本函数映射的可写内存
-            let code = unsafe { std::slice::from_raw_parts_mut(dst as *mut u8, s.filesz as usize) };
-            patch_syscalls(code, bias + s.vaddr, &mut syscall_sites);
+            let code =
+                unsafe { std::slice::from_raw_parts_mut((dst + skip as u64) as *mut u8, code_len) };
+            patch_syscalls(code, bias + s.vaddr + skip as u64, &mut syscall_sites);
             exec_ranges.push((bias + s.vaddr, bias + s.vaddr + s.memsz));
         }
         segments.push(Segment {

@@ -75,6 +75,34 @@ fn timespec(proc: &GuestProcess, ptr: u64, unit: u64) -> Result<Option<Duration>
 }
 
 #[cfg(windows)]
+fn clock_now_ns(host: &dyn vela_sys::Host, clock: u64) -> Result<u128, i64> {
+    use vela_abi as abi;
+    let (seconds, nanos) = match clock {
+        abi::CLOCK_REALTIME => {
+            let (seconds, nanos) = host.realtime();
+            if seconds < 0 || nanos >= 1_000_000_000 {
+                return Err(-(abi::EIO as i64));
+            }
+            (seconds as u64, nanos)
+        }
+        abi::CLOCK_MONOTONIC => {
+            let total = host.monotonic_ns();
+            return Ok(total as u128);
+        }
+        _ => return Err(-(abi::EINVAL as i64)),
+    };
+    Ok(seconds as u128 * 1_000_000_000 + nanos as u128)
+}
+
+#[cfg(windows)]
+fn duration_from_ns(nanos: u128) -> Duration {
+    Duration::new(
+        (nanos / 1_000_000_000) as u64,
+        (nanos % 1_000_000_000) as u32,
+    )
+}
+
+#[cfg(windows)]
 struct Wait {
     active: bool,
     timeout: Option<Duration>,
@@ -83,11 +111,18 @@ struct Wait {
     temporary_mask: Option<u64>,
     socket: Option<vela_sys::HostSocket>,
     resource: Option<(i32, u64)>,
+    sleep_remainder: Option<u64>,
+    absolute_deadline: Option<(u64, u128)>,
 }
 
 #[cfg(windows)]
 impl Wait {
-    fn new(proc: &GuestProcess, nr: u64, a: &[u64; 6]) -> Result<Self, i64> {
+    fn new(
+        proc: &GuestProcess,
+        host: &dyn vela_sys::Host,
+        nr: u64,
+        a: &[u64; 6],
+    ) -> Result<Self, i64> {
         use vela_abi as abi;
         let mut wait = Self {
             active: false,
@@ -97,8 +132,48 @@ impl Wait {
             temporary_mask: None,
             socket: None,
             resource: None,
+            sleep_remainder: None,
+            absolute_deadline: None,
         };
         match nr {
+            abi::SYS_NANOSLEEP => {
+                wait.active = true;
+                wait.timeout =
+                    Some(timespec(proc, a[0], 1_000_000_000)?.ok_or(-(abi::EFAULT as i64))?);
+                wait.idle_result = 0;
+                if a[1] != 0 && !proc.can_access(a[1], 16, 2) {
+                    return Err(-(abi::EFAULT as i64));
+                }
+                wait.sleep_remainder = (a[1] != 0).then_some(a[1]);
+            }
+            abi::SYS_CLOCK_NANOSLEEP => {
+                wait.active = true;
+                wait.idle_result = 0;
+                let clock = a[0];
+                if clock == abi::CLOCK_BOOTTIME || clock == abi::CLOCK_PROCESS_CPUTIME_ID {
+                    return Err(-(abi::EOPNOTSUPP as i64));
+                }
+                if !matches!(clock, abi::CLOCK_REALTIME | abi::CLOCK_MONOTONIC) {
+                    return Err(-(abi::EINVAL as i64));
+                }
+                let flags = a[1];
+                if flags & !abi::TIMER_ABSTIME != 0 {
+                    return Err(-(abi::EINVAL as i64));
+                }
+                let request = timespec(proc, a[2], 1_000_000_000)?.ok_or(-(abi::EFAULT as i64))?;
+                if flags & abi::TIMER_ABSTIME != 0 {
+                    let deadline = request.as_nanos();
+                    let now = clock_now_ns(host, clock)?;
+                    wait.timeout = Some(duration_from_ns(deadline.saturating_sub(now)));
+                    wait.absolute_deadline = Some((clock, deadline));
+                } else {
+                    if a[3] != 0 && !proc.can_access(a[3], 16, 2) {
+                        return Err(-(abi::EFAULT as i64));
+                    }
+                    wait.timeout = Some(request);
+                    wait.sleep_remainder = (a[3] != 0).then_some(a[3]);
+                }
+            }
             abi::SYS_POLL => {
                 wait.active = true;
                 wait.timeout =
@@ -250,7 +325,7 @@ pub(super) unsafe fn run(
     let mut guard = state.lock().unwrap_or_else(|p| p.into_inner());
     let tid = guard.host.current_tid();
     vela_runtime::GuestContext::enter(&mut guard.proc, tid);
-    let wait = Wait::new(&guard.proc, nr, args);
+    let wait = Wait::new(&guard.proc, &guard.host, nr, args);
     let mut wait = match wait {
         Ok(wait) => wait,
         Err(error) => {
@@ -349,6 +424,14 @@ pub(super) unsafe fn run(
                 override_result = Some(-(abi::EBADF as i64));
             }
         }
+        if wait.active
+            && matches!(nr, abi::SYS_NANOSLEEP | abi::SYS_CLOCK_NANOSLEEP)
+            && override_result.is_none()
+        {
+            // The validated sleep request is pending. Retry this marker until
+            // its deadline or a deliverable signal, always outside the guard.
+            override_result = Some(-(abi::EAGAIN as i64));
+        }
         if wait.active && nr == abi::SYS_CONNECT && !first && override_result.is_none() {
             let socket = wait.socket.as_ref().unwrap();
             let ready = socket.poll_ready(abi::POLLOUT);
@@ -380,10 +463,10 @@ pub(super) unsafe fn run(
         {
             override_result = Some(wake_futex(args[0], args[2] as u32));
         }
-        let result = unsafe {
+        let mut result = unsafe {
             super::trap_locked(st, nr, &attempt_args, frame, override_result, !wait.active)
         };
-        let retry = wait.active
+        let mut retry = wait.active
             && if matches!(
                 nr,
                 abi::SYS_POLL
@@ -395,21 +478,47 @@ pub(super) unsafe fn run(
                     | abi::SYS_WAIT4
             ) {
                 result == 0
+            } else if matches!(nr, abi::SYS_NANOSLEEP | abi::SYS_CLOCK_NANOSLEEP) {
+                result == -(abi::EAGAIN as i64)
             } else if nr == abi::SYS_CONNECT {
                 result == -(abi::EINPROGRESS as i64)
             } else {
                 override_result.is_none() && result == -(abi::EAGAIN as i64)
             };
-        let expired = wait
-            .timeout
-            .is_some_and(|timeout| start.elapsed() >= timeout);
+        let expired = if let Some((clock, deadline)) = wait.absolute_deadline {
+            match clock_now_ns(&st.host, clock) {
+                Ok(now) => now >= deadline,
+                Err(error) => {
+                    result = error;
+                    retry = false;
+                    false
+                }
+            }
+        } else {
+            wait.timeout
+                .is_some_and(|timeout| start.elapsed() >= timeout)
+        };
         if !retry || expired {
             if wait.active {
-                let result = if retry && expired {
+                let mut result = if retry && expired {
                     wait.idle_result
                 } else {
                     result
                 };
+                if result == -(abi::EINTR as i64) {
+                    if let Some(ptr) = wait.sleep_remainder {
+                        let remaining = wait
+                            .timeout
+                            .unwrap_or_default()
+                            .saturating_sub(start.elapsed());
+                        let mut raw = [0u8; 16];
+                        raw[..8].copy_from_slice(&(remaining.as_secs() as i64).to_le_bytes());
+                        raw[8..].copy_from_slice(&(remaining.subsec_nanos() as i64).to_le_bytes());
+                        if let Err(error) = write_guest(&st.proc, ptr, &raw) {
+                            result = -(error as i64);
+                        }
+                    }
+                }
                 *frame.regs = original;
                 frame.e_flags = flags;
                 let depth = st.proc.signal_frames.len();

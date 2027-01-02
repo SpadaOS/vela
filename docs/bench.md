@@ -1,5 +1,7 @@
 # Vela 性能基准
 
+> 0.2.0 M0 复核发现，v0.1.4 的 benchmark ELF 把 ELF/program-header 数据放在可执行映射开头。旧 loader 从该段起点线性解码，导致 `getpid` site 未登记。历史测量先保留作记录，但不能作为当前有效的 syscall 性能证据。重新测量前，不引用下方数据作版本比较或性能承诺。
+
 > 方法（PLAN-0.1.0 T0.2 定稿）：`guest/bin/bench`（vela-mkguest 生成）在客户态
 > 循环 2,000,000 次 `getpid(39)`——纯陷阱→dispatch→返回往返，无内存/路径/IO
 > 参与。host 侧外部计时（含固定 ~10ms 进程启动开销，占比 <0.5%）。

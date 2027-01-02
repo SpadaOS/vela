@@ -80,8 +80,10 @@ class Harness:
                                  f"stderr={stderr[-3000:]!r}")
         return stdout, stderr, process.returncode
 
-    def guest(self, label, name, *args, root=None, trap="auto", **kwargs):
+    def guest(self, label, name, *args, root=None, trap="auto", verbose=False, **kwargs):
         options = ["run", "--soft-tls", f"--trap={trap}"]
+        if verbose:
+            options.append("-v")
         if root is not None:
             options += ["--root", str(root)]
         return self.run(label, [*options, (self.guests / name).as_posix(), *args], **kwargs)
@@ -98,6 +100,73 @@ class Harness:
 
             def busy(label, *args, **kwargs):
                 return self.guest(label, "busybox", *args, root=root, **kwargs)
+
+            for trap in ("auto", "veh"):
+                sleep_started = time.monotonic()
+                busy(f"sleep-one-second-{trap}", "sleep", "1", trap=trap)
+                sleep_elapsed = time.monotonic() - sleep_started
+                assert 0.8 <= sleep_elapsed <= 10, (
+                    f"sleep 1 ({trap}) did not wait for its requested duration "
+                    f"({sleep_elapsed:.3f}s)"
+                )
+                busy(f"sleep-zero-{trap}", "sleep", "0", trap=trap)
+                _, _, invalid_sleep_code = busy(
+                    f"sleep-invalid-{trap}", "sleep", "not-a-duration",
+                    expected=None, trap=trap
+                )
+                assert invalid_sleep_code != 0, f"sleep ({trap}) accepted invalid duration"
+                out, _, _ = busy(f"printf-string-{trap}", "printf", "%s", "ok", trap=trap)
+                assert out == b"ok", f"printf %s ({trap}): wrong bytes {out!r}"
+                out, _, _ = busy(
+                    f"printf-integer-{trap}", "printf", "%s-%d", "vela", "4", trap=trap
+                )
+                assert out == b"vela-4", f"printf mixed formats ({trap}): wrong bytes {out!r}"
+                out, _, _ = busy(f"nproc-{trap}", "nproc", trap=trap)
+                assert re.fullmatch(rb"[1-9][0-9]{0,4}\n", out), (
+                    f"nproc ({trap}): expected a positive CPU count, got {out!r}"
+                )
+
+            for trap in ("auto", "veh"):
+                for iteration in range(3):
+                    out, trace, _ = busy(
+                        f"fork-exec-pipeline-{trap}-{iteration}",
+                        "sh", "-c", "echo hello | wc -c", trap=trap, verbose=True
+                    )
+                    assert out == b"6\n", f"fork/exec pipeline ({trap}/{iteration}): {out!r}"
+                    assert b"execve release failed:" not in trace, (
+                        f"fork/exec pipeline ({trap}/{iteration}) reported an old-image "
+                        "release failure"
+                    )
+
+            workflow = (
+                "set -e; "
+                "printf '%s\\n' 'vela-workflow' > /data/work.txt; "
+                "sleep 1; "
+                "cat /data/work.txt | gzip -c > /data/work.gz; "
+                "gzip -t /data/work.gz; "
+                "tar -cf /data/work.tar -C /data work.txt; "
+                "printf 'workflow-complete\\n'"
+            )
+            expected_workflow = b"vela-workflow\n"
+            for trap in ("auto", "veh"):
+                for iteration in range(3):
+                    out, _, _ = busy(
+                        f"batch-workflow-{trap}-{iteration}",
+                        "sh", "-c", workflow, trap=trap
+                    )
+                    assert out == b"workflow-complete\n", (
+                        f"batch workflow ({trap}/{iteration}): unexpected stdout {out!r}"
+                    )
+                    assert (root / "data/work.txt").read_bytes() == expected_workflow, (
+                        f"batch workflow ({trap}/{iteration}): text artifact mismatch"
+                    )
+                    assert gzip.decompress((root / "data/work.gz").read_bytes()) == expected_workflow, (
+                        f"batch workflow ({trap}/{iteration}): compressed artifact mismatch"
+                    )
+                    with tarfile.open(root / "data/work.tar", "r:") as archive:
+                        assert archive.extractfile("work.txt").read() == expected_workflow, (
+                            f"batch workflow ({trap}/{iteration}): archive content mismatch"
+                        )
 
             out, _, _ = busy("grep", "grep", "needle", "/data/input.txt")
             assert out == b"needle\n", f"grep: wrong bytes {out!r}"
@@ -128,6 +197,23 @@ class Harness:
             (root / "data/bad.gz").write_bytes(b"not a gzip stream")
             _, _, code = busy("gzip-corrupt", "gzip", "-dc", "/data/bad.gz", expected=None)
             assert code != 0, "gzip must reject corrupt input"
+            for label, args, absent in (
+                ("hard-link-unsupported", ("ln", "/data/input.txt", "/data/hard-link.txt"), "hard-link.txt"),
+                ("symlink-unsupported", ("ln", "-s", "input.txt", "/data/symlink.txt"), "symlink.txt"),
+            ):
+                _, stderr, code = busy(label, *args, expected=None)
+                assert code != 0 and b"Function not implemented" in stderr, (
+                    f"{label}: expected an explicit unsupported-syscall error, got "
+                    f"exit={code} stderr={stderr!r}"
+                )
+                assert not (root / "data" / absent).exists(), (
+                    f"{label}: unsupported link unexpectedly created an entry"
+                )
+            _, stderr, code = busy("df-unsupported", "df", "-P", "/", expected=None)
+            assert code != 0 and b"can't find mount point" in stderr, (
+                f"df without a guest mount table must fail visibly, got "
+                f"exit={code} stderr={stderr!r}"
+            )
             if network:
                 self.network(root, busy)
 
@@ -261,7 +347,7 @@ def main():
         piped, _, _ = harness.guest("pipe-b", "pipe-b", stdin=out)
         assert b"29 bytes, 3 lines" in piped, f"pipe output mismatch: {piped!r}"
         for enabled, names in ((args.threads, ["pthread-test"]),
-                               (args.signals, ["signal-test", "signal-wait-test", "signal-lifecycle-test"]),
+                               (args.signals, ["signal-test", "signal-wait-test", "sleep-test", "signal-lifecycle-test"]),
                                (args.network, ["socket-test", "socket-edge-test", "network-concurrency-test", "epoll-test"])):
             if enabled:
                 for name in names:
