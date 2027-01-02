@@ -10,7 +10,7 @@
 | M1 时间与常用输出 | 完成 | `nanosleep`/`clock_nanosleep`、锁外等待、EINTR remainder 与 printf 回归通过。Windows CI run 53196384585 的源码和 ZIP 各通过 100 项，包含 sleep/printf auto/VEH 矩阵。证据见 [`docs/validation/0.2.0-m1.md`](../validation/0.2.0-m1.md)。 |
 | M2 映像生命周期 | 完成 | fork 恢复区间分离 guest 映射类别与 Windows backing；exec/munmap 按 backing 释放。CI run 53196384585 的源码和 ZIP 各通过 100 项，六次 fork/exec pipeline 无释放失败日志。证据见 [`docs/validation/0.2.0-m2.md`](../validation/0.2.0-m2.md)。 |
 | M3 BusyBox 工作流 | 完成 | `sched_getaffinity` 与 `/dev/null`、`/dev/zero` 路径映射已实现。111 项本地 acceptance 通过，GitHub CI run 53218821926 的源码与 ZIP 也各通过 111 项。ash sleep/pipe/gzip/tar 在 auto/VEH 下各三轮通过；硬/符号链接和 `df`/statfs 是明确限制。证据见 [`docs/validation/0.2.0-m3.md`](../validation/0.2.0-m3.md)。 |
-| M4 回归与发行包 | 进行中 | 已修正 accept 地址、`--env` 空值/删除、doctor soft-TLS 说明等漂移，补充 Unreleased 与 CLI 文案回归。M3 CI run 53218821926 的源码和 ZIP 各通过 111 项；M4 这批文档/CLI 修改的 CI 待确认。 |
+| M4 回归与发行包 | 完成（分支候选） | 版本/支持文档、accept 地址、`--env` 空值/删除、doctor soft-TLS 说明已复核并修正。提交 `3d1659f` 的 Windows CI run 53219837508 中，源码和解压 ZIP 各通过 111 项；见 [`docs/validation/0.2.0-m4.md`](../validation/0.2.0-m4.md)。当前只完成 `codex/0.2.0` 分支候选验证，未合并、打 tag 或发布。 |
 
 BusyBox `printf '%s' ok` 与 `printf '%s-%d' vela 4` 已在旧 guest 上复现相同 UD1/非法指令，崩溃点对应 BusyBox `coreutils/printf.c` 中对 NULL `have_width` 做指针减法。构建脚本已增加 NULL 守卫；GitHub CI run 53218821926 以固定 Zig 0.13.0 重建 BusyBox，并在源码构建与 ZIP 验收中验证 auto/VEH 两种格式均逐字节通过。
 
@@ -58,7 +58,7 @@ Windows x86_64 用户可以运行可信的静态或 musl 动态 Linux x86_64 命
 
 ### 文档状态差异
 
-README 与 SECURITY 已准确标出 `v0.1.4` 为当前发布版和 `0.2.x` 为开发中；CHANGELOG 顶部保留 0.2.0 Unreleased。M4 已把 syscall 矩阵改为描述 accept 地址/长度写回，把 CLI help 改为 `K=` 设空、`K` 删除，并将 doctor 的 soft-TLS 描述为显式选择。对应集成与单元回归已加入，本轮 GitHub CI 仍待确认。
+README 与 SECURITY 已准确标出 `v0.1.4` 为当前发布版和 `0.2.x` 为开发中；CHANGELOG 顶部保留 0.2.0 Unreleased。M4 已把 syscall 矩阵改为描述 accept 地址/长度写回，把 CLI help 改为 `K=` 设空、`K` 删除，并将 doctor 的 soft-TLS 描述为显式选择。对应回归、本地质量门禁及源码/ZIP GitHub CI 均已通过。
 
 ## 范围与不变量
 
